@@ -1,8 +1,9 @@
 # VeriChain - Decentralized Proof-of-Achievement
 
-Public, append-only truth for achievements — not an app.
 
-Deployed Website Link: https://verichain-phi.vercel.app/
+## Deployed Website Link: https://verichain-phi.vercel.app/
+
+Public, append-only truth for achievements — not an app.
 
 VeriChain is a decentralized credential verification system where authorized institutions issue Soulbound (non-transferable) NFT credentials to recipients, and anyone can instantly verify those credentials on-chain without intermediaries.
 
@@ -64,41 +65,12 @@ VeriChain is a decentralized credential verification system where authorized ins
 
 ---
 
-## 📁 Project Structure
-```
-verichain/
-├── contracts/
-│   └── VeriChainCredential.sol    # Soulbound ERC-721 contract
-├── scripts/
-│   └── deploy.js                  # Deployment script
-├── test/
-│   └── verichain.test.js          # Comprehensive tests
-├── backend/
-│   ├── server.js                  # Express API server
-│   ├── ipfs.js                    # IPFS/Pinata integration
-│   └── package.json
-├── frontend/
-│   ├── pages/
-│   │   ├── index.js               # Verification page
-│   │   └── issue.js               # Institution dashboard
-│   ├── components/
-│   │   ├── Header.js
-│   │   └── CredentialCard.js
-│   ├── utils/
-│   │   └── contract.js            # Blockchain utilities
-│   └── package.json
-├── hardhat.config.js
-├── package.json
-└── README.md
-```
-
----
-
 ## 🚀 Quick Start
 ### Prerequisites
 - Node.js v18+
 - MetaMask wallet
 - Pinata account (for IPFS)
+- Shardeum Contract Address
 
 ### 1. Install Dependencies
 ```bash
