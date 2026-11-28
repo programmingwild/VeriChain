@@ -263,8 +263,13 @@ export function AuthProvider({ children }) {
   // Logout
   const logout = useCallback(() => {
     setUser(null);
+    // Clear the demo flag too — otherwise logging out leaves the next login
+    // page in demo mode with every role unlocked, which looks like a session
+    // that "came back" by itself.
+    setDemoMode(false);
     localStorage.removeItem(STORAGE_KEYS.USER);
     localStorage.removeItem(STORAGE_KEYS.REMEMBER);
+    localStorage.removeItem(STORAGE_KEYS.DEMO_MODE);
   }, []);
 
   /** Re-read on-chain authority for the current real user before privileged actions. */
