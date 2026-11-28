@@ -1,6 +1,5 @@
 /**
- * VeriChain - Verification Page
- * Glassmorphism design for credential verification
+ * VeriChain Verify — editorial verification desk.
  */
 
 import { useState, useEffect, useRef } from "react";
@@ -8,36 +7,27 @@ import { useRouter } from "next/router";
 import Head from "next/head";
 import Link from "next/link";
 import {
-  verifyCredential,
-  getCredentialsByWallet,
-  fetchMetadata,
-  formatAddress,
-  getNetworkConfig,
-  CONTRACT_ADDRESS,
-  CHAIN_ID,
+  verifyCredential, getCredentialsByWallet, fetchMetadata, formatAddress,
+  getNetworkConfig, CONTRACT_ADDRESS, CHAIN_ID,
 } from "../utils/contract";
 import Header from "../components/Header";
 import CredentialCard from "../components/CredentialCard";
-import BackButton from "../components/BackButton";
+import Brand from "../components/Brand";
+import Icon from "../components/Icon";
 
 export default function VerifyPage() {
   const router = useRouter();
-  const [searchType, setSearchType] = useState("wallet"); // 'wallet' or 'tokenId'
+  const [searchType, setSearchType] = useState("wallet");
   const [searchInput, setSearchInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [results, setResults] = useState(null);
   const [contractAddress, setContractAddress] = useState(CONTRACT_ADDRESS);
-  const isProcessingRef = useRef(false); // Prevent double-clicks
+  const isProcessingRef = useRef(false);
 
-  // Handle URL query params for direct verification links
   useEffect(() => {
     const { tokenId, wallet, contract } = router.query;
-    
-    if (contract) {
-      setContractAddress(contract);
-    }
-    
+    if (contract) setContractAddress(contract);
     if (tokenId) {
       setSearchType("tokenId");
       setSearchInput(tokenId);
@@ -51,19 +41,9 @@ export default function VerifyPage() {
 
   const handleSearch = async (e, type = searchType, input = searchInput, contract = contractAddress) => {
     if (e) e.preventDefault();
-    
-    // Prevent double-clicks
     if (isProcessingRef.current || loading) return;
-    
-    if (!input.trim()) {
-      setError("Please enter a wallet address or token ID");
-      return;
-    }
-
-    if (!contract) {
-      setError("Contract address not configured. Please set NEXT_PUBLIC_CONTRACT_ADDRESS.");
-      return;
-    }
+    if (!input.trim()) { setError("Please enter a wallet address or token ID"); return; }
+    if (!contract) { setError("Contract address not configured. Please set NEXT_PUBLIC_CONTRACT_ADDRESS."); return; }
 
     isProcessingRef.current = true;
     setLoading(true);
@@ -72,57 +52,23 @@ export default function VerifyPage() {
 
     try {
       if (type === "wallet") {
-        // Validate wallet address
-        if (!/^0x[a-fA-F0-9]{40}$/.test(input)) {
-          throw new Error("Invalid wallet address format");
-        }
-
+        if (!/^0x[a-fA-F0-9]{40}$/.test(input)) throw new Error("Invalid wallet address format");
         const result = await getCredentialsByWallet(input, contract, CHAIN_ID);
-        
-        if (!result.success) {
-          throw new Error(result.error);
-        }
-
-        // Fetch metadata for each credential in parallel
+        if (!result.success) throw new Error(result.error);
         const credentialsWithMetadata = await Promise.all(
           result.credentials.map(async (cred) => {
             const metadataResult = await fetchMetadata(cred.tokenURI);
-            return {
-              ...cred,
-              metadata: metadataResult.success ? metadataResult.metadata : null,
-            };
+            return { ...cred, metadata: metadataResult.success ? metadataResult.metadata : null };
           })
         );
-
-        setResults({
-          type: "wallet",
-          wallet: input,
-          credentials: credentialsWithMetadata,
-          count: credentialsWithMetadata.length,
-        });
+        setResults({ type: "wallet", wallet: input, credentials: credentialsWithMetadata, count: credentialsWithMetadata.length });
       } else {
-        // Token ID search
         const tokenId = parseInt(input);
-        if (isNaN(tokenId) || tokenId < 0) {
-          throw new Error("Invalid token ID");
-        }
-
+        if (isNaN(tokenId) || tokenId < 0) throw new Error("Invalid token ID");
         const result = await verifyCredential(tokenId, contract, CHAIN_ID);
-        
-        if (!result.success) {
-          throw new Error(result.error);
-        }
-
-        // Fetch metadata
+        if (!result.success) throw new Error(result.error);
         const metadataResult = await fetchMetadata(result.tokenURI);
-        
-        setResults({
-          type: "tokenId",
-          credential: {
-            ...result,
-            metadata: metadataResult.success ? metadataResult.metadata : null,
-          },
-        });
+        setResults({ type: "tokenId", credential: { ...result, metadata: metadataResult.success ? metadataResult.metadata : null } });
       }
     } catch (err) {
       console.error("Search error:", err);
@@ -138,164 +84,102 @@ export default function VerifyPage() {
   return (
     <>
       <Head>
-        <title>VeriChain - Verify Credentials</title>
-        <meta name="description" content="Verify blockchain credentials instantly" />
-        <link rel="icon" href="/favicon.ico" />
+        <title>Verify Credentials — VeriChain</title>
+        <meta name="description" content="Verify blockchain credentials instantly, without intermediaries." />
       </Head>
 
-      <div className="min-h-screen animated-bg">
-        <div className="floating-orbs">
-          <div className="orb orb-1"></div>
-          <div className="orb orb-2"></div>
-          <div className="orb orb-3"></div>
-        </div>
-
+      <div className="animated-bg min-h-screen">
         <Header />
 
-        <main className="relative z-10 max-w-4xl mx-auto px-4 py-12">
-          {/* Back Button */}
-          <div className="mb-6">
-            <BackButton fallbackPath="/dashboard" />
-          </div>
-
-          {/* Hero Section */}
-          <div className="text-center mb-10 animate-fade-in-down">
-            <h1 className="text-3xl md:text-4xl font-semibold mb-4">
-              <span className="text-gradient">Verify Credentials</span>
+        <main className="relative z-10 max-w-5xl mx-auto px-6 py-14 md:py-20">
+          <div className="text-center mb-14 animate-fade-in-down">
+            <span className="eyebrow mb-7 justify-center">Verification desk</span>
+            <h1 className="display text-5xl md:text-6xl leading-none">
+              Verify any credential <span className="serif-italic">on-chain.</span>
             </h1>
-            <p className="text-base max-w-2xl mx-auto" style={{ color: 'var(--text-secondary)' }}>
-              Instantly verify blockchain credentials without intermediaries.
-              Enter a wallet address or token ID to check credential authenticity.
+            <p className="mt-7 max-w-2xl mx-auto text-sm leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+              Enter a wallet address or token ID. VeriChain reads directly from the blockchain — no issuer calls, no databases, no intermediaries.
             </p>
           </div>
 
-          {/* Search Form */}
-          <div className="glass-card rounded-lg p-6 md:p-8 mb-8 animate-fade-in-up">
-            {/* Search Type Toggle */}
-            <div className="flex justify-center mb-6">
-              <div className="inline-flex rounded-lg p-1" style={{ background: 'var(--bg-tertiary)', border: '1px solid var(--acrylic-border)' }}>
+          {/* Search */}
+          <div className="bg-card border border-ink/15 p-7 md:p-10 mb-14 animate-fade-in-up" style={{ boxShadow: "var(--shadow-md)" }}>
+            <div className="flex justify-center gap-9 mb-9 border-b border-ink/10">
+              {[
+                { id: "wallet", label: "Wallet address" },
+                { id: "tokenId", label: "Token ID" },
+              ].map((tab) => (
                 <button
-                  onClick={() => setSearchType("wallet")}
-                  className="px-5 py-2 rounded-md text-sm font-medium transition-normal"
-                  style={{ 
-                    background: searchType === "wallet" ? 'var(--primary)' : 'transparent', 
-                    color: searchType === "wallet" ? 'white' : 'var(--text-secondary)' 
-                  }}
+                  key={tab.id}
+                  onClick={() => { setSearchType(tab.id); setError(""); }}
+                  className={`pb-4 text-[10px] uppercase tracking-[0.18em] border-b-2 -mb-px transition-normal ${searchType === tab.id ? "border-brass text-ink" : "border-transparent"}`}
+                  style={searchType === tab.id ? {} : { color: "var(--text-tertiary)" }}
                 >
-                  By Wallet Address
+                  {tab.label}
                 </button>
-                <button
-                  onClick={() => setSearchType("tokenId")}
-                  className="px-5 py-2 rounded-md text-sm font-medium transition-normal"
-                  style={{ 
-                    background: searchType === "tokenId" ? 'var(--primary)' : 'transparent', 
-                    color: searchType === "tokenId" ? 'white' : 'var(--text-secondary)' 
-                  }}
-                >
-                  By Token ID
-                </button>
-              </div>
+              ))}
             </div>
 
-            {/* Search Input */}
-            <form onSubmit={handleSearch} className="space-y-4">
+            <form onSubmit={handleSearch} className="space-y-5">
               <div>
-                <label className="form-label">
-                  {searchType === "wallet" ? "Wallet Address" : "Token ID"}
-                </label>
-                <input
-                  type="text"
-                  value={searchInput}
-                  onChange={(e) => setSearchInput(e.target.value)}
-                  placeholder={
-                    searchType === "wallet"
-                      ? "0x..."
-                      : "Enter token ID (e.g., 0, 1, 2...)"
-                  }
-                  className="glass-input"
-                />
+                <label className="form-label">{searchType === "wallet" ? "Wallet address" : "Token ID"}</label>
+                <div className="relative">
+                  <span className="absolute left-4 top-1/2 -translate-y-1/2 text-brass-dark">
+                    <Icon name={searchType === "wallet" ? "wallet" : "file"} size={17} />
+                  </span>
+                  <input
+                    type="text"
+                    value={searchInput}
+                    onChange={(e) => setSearchInput(e.target.value)}
+                    placeholder={searchType === "wallet" ? "0x..." : "Enter token ID (e.g. 0, 1, 2...)"}
+                    className="glass-input mono !pl-12 !py-4"
+                  />
+                </div>
               </div>
 
-              {/* Contract Address (collapsible) */}
               <details className="text-sm">
-                <summary className="cursor-pointer transition-colors" style={{ color: 'var(--text-tertiary)' }}>
-                  Advanced: Contract Address
+                <summary className="cursor-pointer text-[10px] uppercase tracking-[0.16em] flex items-center gap-2 transition-normal hover:text-brass-dark" style={{ color: "var(--text-tertiary)" }}>
+                  <Icon name="settings" size={13} /> Advanced: contract address
                 </summary>
-                <input
-                  type="text"
-                  value={contractAddress}
-                  onChange={(e) => setContractAddress(e.target.value)}
-                  placeholder="Contract address (optional)"
-                  className="glass-input mt-2 text-sm"
-                />
+                <input type="text" value={contractAddress} onChange={(e) => setContractAddress(e.target.value)} placeholder="Contract address (optional)" className="glass-input mono mt-3 text-xs" />
               </details>
 
               {error && (
-                <div className="alert alert-error animate-shake">
-                  <span>⚠️</span>
-                  <span>{error}</span>
-                </div>
+                <div className="alert alert-error animate-shake"><Icon name="close" size={15} className="flex-shrink-0 mt-0.5" /><span>{error}</span></div>
               )}
 
-              <button
-                type="submit"
-                disabled={loading}
-                className="btn-primary w-full py-4 text-lg"
-              >
-                {loading ? (
-                  <>
-                    <div className="spinner"></div>
-                    <span className="ml-2">Verifying...</span>
-                  </>
-                ) : (
-                  <>
-                    <svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
-                    Verify Credential
-                  </>
-                )}
+              <button type="submit" disabled={loading} className="btn-primary w-full !py-4">
+                {loading ? <><span className="spinner" /> Verifying on-chain...</> : <><Icon name="shieldCheck" size={17} /> Verify credential</>}
               </button>
             </form>
 
-            {/* Network Info */}
-            <div className="mt-4 text-center text-sm" style={{ color: 'var(--text-tertiary)' }}>
-              <span className="inline-flex items-center gap-2">
-                <div className="w-2 h-2 rounded-full" style={{ background: 'var(--success)' }}></div>
-                Connected to: {network.name} (Chain ID: {CHAIN_ID})
-              </span>
+            <div className="mt-6 flex flex-wrap justify-center gap-3">
+              <span className="chip chip-emerald"><span className="w-1 h-1 bg-current rotate-45 animate-pulse-slow" /> {network?.name || "Shardeum"} · Chain {CHAIN_ID}</span>
+              <span className="chip"><Icon name="lock" size={10} /> Read-only verification</span>
             </div>
           </div>
 
-          {/* Results Section */}
+          {/* Results */}
           {results && (
-            <div className="space-y-4 animate-fade-in-up">
+            <div className="space-y-5 animate-fade-in-up">
               {results.type === "wallet" ? (
                 <>
-                  <div className="flex items-center justify-between glass-card rounded-lg p-4">
-                    <h2 className="text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>
-                      Credentials for {formatAddress(results.wallet)}
-                    </h2>
-                    <span 
-                      className="px-3 py-1.5 rounded-md text-sm font-medium"
-                      style={{ background: 'rgba(85, 88, 121, 0.1)', color: 'var(--primary)', border: '1px solid rgba(85, 88, 121, 0.25)' }}
-                    >
-                      {results.count} credential{results.count !== 1 ? "s" : ""}
-                    </span>
+                  <div className="flex flex-wrap items-end justify-between gap-4 border-b border-ink/15 pb-5">
+                    <div>
+                      <p className="text-[9px] uppercase tracking-[0.2em] mb-2" style={{ color: "var(--text-tertiary)" }}>Verification results</p>
+                      <h2 className="serif text-3xl mono">{formatAddress(results.wallet)}</h2>
+                    </div>
+                    <span className="chip"><Icon name="layers" size={12} /> {results.count} credential{results.count !== 1 ? "s" : ""}</span>
                   </div>
-
                   {results.count === 0 ? (
-                    <div className="glass-card rounded-lg p-8 text-center">
-                      <svg className="w-14 h-14 mx-auto mb-4" style={{ color: 'var(--text-tertiary)' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                      </svg>
-                      <p style={{ color: 'var(--text-tertiary)' }}>No credentials found for this wallet</p>
+                    <div className="border border-ink/15 bg-card p-12 text-center">
+                      <span className="icon-box mx-auto mb-5"><Icon name="inbox" size={24} /></span>
+                      <p className="serif text-2xl mb-2">No credentials found</p>
+                      <p className="text-sm" style={{ color: "var(--text-secondary)" }}>This wallet does not hold any VeriChain credentials yet.</p>
                     </div>
                   ) : (
-                    <div className="grid gap-4">
-                      {results.credentials.map((cred) => (
-                        <CredentialCard key={cred.tokenId} credential={cred} />
-                      ))}
+                    <div className="grid gap-5">
+                      {results.credentials.map((cred) => <CredentialCard key={cred.tokenId} credential={cred} />)}
                     </div>
                   )}
                 </>
@@ -305,57 +189,39 @@ export default function VerifyPage() {
             </div>
           )}
 
-          {/* How It Works */}
+          {/* How it works */}
           {!results && (
-            <div className="mt-12 animate-fade-in-up" style={{ animationDelay: "0.2s" }}>
-              <h2 className="text-xl font-semibold text-center mb-6" style={{ color: 'var(--text-primary)' }}>How It Works</h2>
-              <div className="grid md:grid-cols-3 gap-4">
-                <div className="glass-card rounded-lg p-5 text-center transition-normal">
-                  <div 
-                    className="w-12 h-12 rounded-lg flex items-center justify-center mx-auto mb-4 text-xl"
-                    style={{ background: 'rgba(85, 88, 121, 0.1)', border: '1px solid rgba(85, 88, 121, 0.25)' }}
-                  >
-                    🔍
+            <div className="mt-20 animate-fade-in-up">
+              <div className="text-center mb-12">
+                <span className="eyebrow mb-5 justify-center">How it works</span>
+                <h2 className="display text-4xl">Three steps. Complete certainty.</h2>
+              </div>
+              <div className="grid md:grid-cols-3 gap-10">
+                {[
+                  { icon: "search", title: "Enter credentials", text: "Provide a wallet address or a token ID to look up the credential.", numeral: "I" },
+                  { icon: "network", title: "Read the chain", text: "Validity, issuer authority and revocation status come straight from the contract.", numeral: "II" },
+                  { icon: "checkCircle", title: "Get an answer", text: "See the full credential, its metadata and a definitive valid or revoked result.", numeral: "III" },
+                ].map((item) => (
+                  <div key={item.title} className="border-t border-ink pt-5">
+                    <div className="flex items-baseline justify-between mb-8">
+                      <span className="serif text-3xl text-brass">{item.numeral}</span>
+                      <Icon name={item.icon} size={18} className="text-brass-dark" />
+                    </div>
+                    <h3 className="serif text-2xl mb-3">{item.title}</h3>
+                    <p className="text-sm leading-relaxed" style={{ color: "var(--text-secondary)" }}>{item.text}</p>
                   </div>
-                  <h3 className="font-medium mb-2" style={{ color: 'var(--text-primary)' }}>1. Enter Address</h3>
-                  <p className="text-sm" style={{ color: 'var(--text-tertiary)' }}>
-                    Input a wallet address or token ID to look up credentials
-                  </p>
-                </div>
-                <div className="glass-card rounded-lg p-5 text-center transition-normal">
-                  <div 
-                    className="w-12 h-12 rounded-lg flex items-center justify-center mx-auto mb-4 text-xl"
-                    style={{ background: 'rgba(196, 163, 90, 0.1)', border: '1px solid rgba(196, 163, 90, 0.25)' }}
-                  >
-                    ⛓️
-                  </div>
-                  <h3 className="font-medium mb-2" style={{ color: 'var(--text-primary)' }}>2. On-Chain Verification</h3>
-                  <p className="text-sm" style={{ color: 'var(--text-tertiary)' }}>
-                    Data is fetched directly from the blockchain - no intermediaries
-                  </p>
-                </div>
-                <div className="glass-card rounded-lg p-5 text-center transition-normal">
-                  <div 
-                    className="w-12 h-12 rounded-lg flex items-center justify-center mx-auto mb-4 text-xl"
-                    style={{ background: 'rgba(93, 138, 102, 0.1)', border: '1px solid rgba(93, 138, 102, 0.25)' }}
-                  >
-                    ✅
-                  </div>
-                  <h3 className="font-medium mb-2" style={{ color: 'var(--text-primary)' }}>3. Instant Results</h3>
-                  <p className="text-sm" style={{ color: 'var(--text-tertiary)' }}>
-                    See credential status, issuer details, and metadata instantly
-                  </p>
-                </div>
+                ))}
               </div>
             </div>
           )}
         </main>
 
-        {/* Footer */}
-        <footer className="relative z-10 py-6 mt-12" style={{ borderTop: '1px solid var(--acrylic-border)' }}>
-          <div className="max-w-4xl mx-auto px-4 text-center text-sm" style={{ color: 'var(--text-tertiary)' }}>
-            <p className="font-medium" style={{ color: 'var(--primary)' }}>VeriChain - Decentralized Proof-of-Achievement</p>
-            <p className="mt-1">Blockchain is the source of truth.</p>
+        <footer className="relative z-10 mt-12 border-t border-ink/15">
+          <div className="max-w-5xl mx-auto px-6 py-9 flex flex-wrap items-center justify-between gap-5">
+            <Brand size="sm" />
+            <p className="text-[11px]" style={{ color: "var(--text-tertiary)" }}>
+              Blockchain is the source of truth. · <Link href="/login" className="border-b border-brass pb-0.5 text-brass-dark">Open app</Link>
+            </p>
           </div>
         </footer>
       </div>

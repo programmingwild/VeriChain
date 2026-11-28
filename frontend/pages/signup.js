@@ -1,6 +1,5 @@
 /**
- * VeriChain Signup Page
- * Glassmorphism design with wallet-based registration
+ * VeriChain Signup — two-step editorial registration.
  */
 
 import { useState, useEffect } from "react";
@@ -8,68 +7,40 @@ import { useRouter } from "next/router";
 import Head from "next/head";
 import Link from "next/link";
 import { useAuth, ROLES } from "../context/AuthContext";
+import Brand from "../components/Brand";
+import Icon from "../components/Icon";
 
 export default function SignupPage() {
   const router = useRouter();
   const { login, isAuthenticated, loading: authLoading, error: authError } = useAuth();
-  
+
   const [step, setStep] = useState(1);
   const [selectedRole, setSelectedRole] = useState("");
   const [formData, setFormData] = useState({
-    displayName: "",
-    email: "",
-    institutionName: "",
-    institutionType: "",
-    agreeTerms: false,
+    displayName: "", email: "", institutionName: "", institutionType: "", agreeTerms: false,
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [mounted, setMounted] = useState(false);
 
+  useEffect(() => setMounted(true), []);
   useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  useEffect(() => {
-    if (isAuthenticated && mounted) {
-      router.push("/dashboard");
-    }
+    if (isAuthenticated && mounted) router.push("/dashboard");
   }, [isAuthenticated, mounted, router]);
 
   const handleInputChange = (e) => {
     const { name, value, type, checked } = e.target;
-    setFormData((prev) => ({
-      ...prev,
-      [name]: type === "checkbox" ? checked : value,
-    }));
+    setFormData((prev) => ({ ...prev, [name]: type === "checkbox" ? checked : value }));
   };
-
-  const handleRoleSelect = (role) => {
-    setSelectedRole(role);
-    setStep(2);
-  };
+  const handleRoleSelect = (role) => { setSelectedRole(role); setStep(2); };
 
   const handleSignup = async () => {
-    if (!formData.agreeTerms) {
-      setError("Please agree to the terms and conditions");
-      return;
-    }
-
+    if (!formData.agreeTerms) { setError("Please agree to the terms and conditions"); return; }
     setLoading(true);
     setError("");
-
     try {
-      await login(selectedRole, true);
-      
-      // In a real app, you'd save additional profile data to a backend
-      // For now, we'll store it in localStorage
-      const profile = {
-        ...formData,
-        role: selectedRole,
-        createdAt: new Date().toISOString(),
-      };
-      localStorage.setItem("verichain_profile", JSON.stringify(profile));
-      
+      await login(null, true);
+      localStorage.setItem("verichain_profile", JSON.stringify({ ...formData, role: selectedRole, createdAt: new Date().toISOString() }));
       router.push("/dashboard");
     } catch (err) {
       setError(err.message || "Signup failed");
@@ -79,304 +50,169 @@ export default function SignupPage() {
   };
 
   const roles = [
-    {
-      id: ROLES.INSTITUTION,
-      title: "Institution",
-      description: "Universities, companies, and certification bodies",
-      icon: "🏛️",
-      color: "#555879",
-      features: ["Issue credentials", "Manage recipients", "Track issuance"],
-    },
-    {
-      id: ROLES.HOLDER,
-      title: "Credential Holder",
-      description: "Students, professionals, and certificate holders",
-      icon: "🎓",
-      color: "#5D8A66",
-      features: ["View credentials", "Share verifiable links", "Export certificates"],
-    },
+    { id: ROLES.INSTITUTION, title: "Institution", description: "Universities, companies and certification bodies", icon: "building", features: ["Issue credentials", "Manage recipients", "Track issuance"] },
+    { id: ROLES.HOLDER, title: "Credential Holder", description: "Students, professionals and certificate holders", icon: "graduation", features: ["View credentials", "Share verifiable links", "Export certificates"] },
   ];
 
-  const institutionTypes = [
-    "University",
-    "College",
-    "Training Provider",
-    "Professional Association",
-    "Corporate",
-    "Government",
-    "Other",
-  ];
+  const institutionTypes = ["University", "College", "Training Provider", "Professional Association", "Corporate", "Government", "Other"];
 
   if (authLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center animated-bg">
-        <div className="glass-card p-8 rounded-lg">
-          <div className="loading-spinner mx-auto"></div>
-        </div>
-      </div>
-    );
+    return <div className="min-h-screen flex items-center justify-center animated-bg"><div className="glass-card p-10"><div className="loading-spinner mx-auto" /></div></div>;
   }
 
   return (
     <>
       <Head>
-        <title>Sign Up - VeriChain</title>
-        <meta name="description" content="Create your VeriChain account" />
+        <title>Create Account — VeriChain</title>
+        <meta name="description" content="Create your VeriChain account." />
       </Head>
 
-      <div className="min-h-screen animated-bg overflow-hidden">
-        {/* Floating orbs */}
-        <div className="floating-orbs">
-          <div className="orb orb-1"></div>
-          <div className="orb orb-2"></div>
-          <div className="orb orb-3"></div>
-        </div>
-
-        <div className="relative z-10 min-h-screen flex flex-col items-center justify-center px-4 py-12">
-          {/* Logo */}
-          <div className="mb-8 text-center animate-fade-in-down">
-            <Link href="/" className="inline-flex items-center gap-3">
-              <div className="w-14 h-14 rounded-lg flex items-center justify-center" style={{ background: 'var(--primary)' }}>
-                <svg className="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-                </svg>
-              </div>
-              <span className="text-2xl font-semibold" style={{ color: 'var(--text-primary)' }}>VeriChain</span>
-            </Link>
-          </div>
-
-          {/* Progress Steps */}
-          <div className="flex items-center gap-4 mb-8 animate-fade-in">
-            <div className="flex items-center gap-2" style={{ color: step >= 1 ? 'var(--text-primary)' : 'var(--text-tertiary)' }}>
-              <div 
-                className="w-8 h-8 rounded-full flex items-center justify-center font-medium text-sm"
-                style={{ 
-                  background: step >= 1 ? 'var(--primary)' : 'var(--bg-tertiary)',
-                  color: step >= 1 ? 'white' : 'var(--text-tertiary)'
-                }}
-              >
-                {step > 1 ? "✓" : "1"}
-              </div>
-              <span className="hidden sm:inline text-sm">Choose Role</span>
-            </div>
-            <div className="w-10 h-0.5" style={{ background: step >= 2 ? 'var(--primary)' : 'var(--bg-tertiary)' }}></div>
-            <div className="flex items-center gap-2" style={{ color: step >= 2 ? 'var(--text-primary)' : 'var(--text-tertiary)' }}>
-              <div 
-                className="w-8 h-8 rounded-full flex items-center justify-center font-medium text-sm"
-                style={{ 
-                  background: step >= 2 ? 'var(--primary)' : 'var(--bg-tertiary)',
-                  color: step >= 2 ? 'white' : 'var(--text-tertiary)'
-                }}
-              >
-                2
-              </div>
-              <span className="hidden sm:inline text-sm">Your Details</span>
+      <div className="min-h-screen animated-bg flex">
+        <aside className="relative hidden lg:flex lg:w-1/2 flex-col justify-between p-12 xl:p-16 border-r border-ink/10">
+          <Brand size="sm" />
+          <div className="max-w-md">
+            <span className="eyebrow mb-7">The archive / Register</span>
+            <h1 className="display text-5xl xl:text-6xl leading-[1.02]">
+              A record nobody<br />can <span className="serif-italic">forge.</span>
+            </h1>
+            <p className="mt-7 text-sm leading-relaxed max-w-sm" style={{ color: "var(--text-secondary)" }}>
+              Two minutes to set up. A lifetime of portable, verifiable achievements stored where they belong — with you.
+            </p>
+            <div className="mt-12 flex flex-wrap gap-2">
+              <span className="chip">No passwords</span>
+              <span className="chip">Wallet identity</span>
+              <span className="chip chip-emerald">Free to use</span>
             </div>
           </div>
+          <p className="text-[10px] uppercase tracking-[0.2em]" style={{ color: "var(--text-tertiary)" }}>Shardeum · Inco FHE · IPFS</p>
+        </aside>
 
-          {/* Step 1: Role Selection */}
-          {step === 1 && (
-            <div className="glass-card w-full max-w-2xl p-8 rounded-lg animate-fade-in-up">
-              <div className="text-center mb-8">
-                <h1 className="text-2xl font-semibold mb-2" style={{ color: 'var(--text-primary)' }}>Join VeriChain</h1>
-                <p style={{ color: 'var(--text-secondary)' }}>Select how you'll use VeriChain</p>
-              </div>
+        <main className="relative z-10 w-full lg:w-1/2 flex items-center justify-center px-6 py-14 bg-card">
+          <div className="w-full max-w-[540px] animate-fade-in-up">
+            <div className="lg:hidden mb-10"><Brand size="md" /></div>
 
-              <div className="grid md:grid-cols-2 gap-4">
-                {roles.map((role) => (
-                  <button
-                    key={role.id}
-                    onClick={() => handleRoleSelect(role.id)}
-                    className="glass-card p-6 rounded-lg text-left transition-normal group"
-                  >
-                    <div 
-                      className="w-14 h-14 rounded-lg flex items-center justify-center text-2xl mb-4 transition-normal group-hover:scale-105"
-                      style={{ background: `${role.color}15`, border: `1px solid ${role.color}30` }}
-                    >
-                      {role.icon}
+            {/* Stepper */}
+            <div className="flex items-center gap-4 mb-10">
+              {["Choose role", "Your details"].map((label, index) => {
+                const n = index + 1;
+                const done = step > n;
+                const active = step === n;
+                return (
+                  <div key={label} className="flex items-center gap-4">
+                    {index > 0 && <span className="w-12 h-px" style={{ background: step >= 2 ? "var(--brass)" : "var(--border-strong)" }} />}
+                    <div className="flex items-center gap-2.5">
+                      <span className={`w-8 h-8 rounded-full border flex items-center justify-center text-xs transition-normal ${active || done ? "border-ink bg-ink text-white" : "border-ink/25"}`} style={{ color: active || done ? "#fff" : "var(--text-tertiary)" }}>
+                        {done ? <Icon name="check" size={13} strokeWidth={3} /> : n}
+                      </span>
+                      <span className="text-[10px] uppercase tracking-[0.16em]" style={{ color: active ? "var(--ink)" : "var(--text-tertiary)" }}>{label}</span>
                     </div>
-                    <h3 className="text-lg font-semibold mb-2" style={{ color: 'var(--text-primary)' }}>{role.title}</h3>
-                    <p className="text-sm mb-4" style={{ color: 'var(--text-tertiary)' }}>{role.description}</p>
-                    <ul className="space-y-2">
-                      {role.features.map((feature, idx) => (
-                        <li key={idx} className="text-sm flex items-center gap-2" style={{ color: 'var(--text-secondary)' }}>
-                          <span style={{ color: 'var(--success)' }}>✓</span>
-                          {feature}
-                        </li>
-                      ))}
-                    </ul>
-                  </button>
-                ))}
-              </div>
+                  </div>
+                );
+              })}
+            </div>
 
-              <div className="mt-8 text-center">
-                <p style={{ color: 'var(--text-secondary)' }}>
+            {step === 1 && (
+              <div>
+                <div className="flex items-baseline justify-between mb-3">
+                  <h2 className="display text-4xl">Join VeriChain</h2>
+                  <span className="text-[10px] uppercase tracking-[0.2em] text-brass-dark">01 / 02</span>
+                </div>
+                <p className="text-sm mb-9" style={{ color: "var(--text-secondary)" }}>Select how you will use the platform.</p>
+
+                <div className="grid sm:grid-cols-2 gap-4">
+                  {roles.map((role) => (
+                    <button
+                      key={role.id}
+                      onClick={() => handleRoleSelect(role.id)}
+                      className="glass-card-interactive p-6 text-left"
+                    >
+                      <span className="w-11 h-11 flex items-center justify-center border border-ink/15 mb-5 transition-normal group-hover:border-brass text-brass-dark">
+                        <Icon name={role.icon} size={21} />
+                      </span>
+                      <h3 className="serif text-2xl mb-2">{role.title}</h3>
+                      <p className="text-xs leading-relaxed mb-5" style={{ color: "var(--text-tertiary)" }}>{role.description}</p>
+                      <div className="hairline mb-4" />
+                      <ul className="space-y-2">
+                        {role.features.map((feature) => (
+                          <li key={feature} className="flex items-center gap-2 text-[11px]" style={{ color: "var(--text-secondary)" }}>
+                            <Icon name="check" size={12} className="text-brass-dark" /> {feature}
+                          </li>
+                        ))}
+                      </ul>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="hairline my-9" />
+                <p className="text-center text-xs" style={{ color: "var(--text-secondary)" }}>
                   Already have an account?{" "}
-                  <Link href="/login" className="font-medium transition-normal" style={{ color: 'var(--primary)' }}>
-                    Sign in
-                  </Link>
+                  <Link href="/login" className="border-b border-brass pb-0.5 text-brass-dark hover:text-ink transition-normal">Sign in</Link>
                 </p>
               </div>
-            </div>
-          )}
+            )}
 
-          {/* Step 2: Details Form */}
-          {step === 2 && (
-            <div className="glass-card w-full max-w-lg p-8 rounded-lg animate-fade-in-up">
-              <button
-                onClick={() => setStep(1)}
-                className="flex items-center gap-2 transition-normal mb-6"
-                style={{ color: 'var(--text-tertiary)' }}
-              >
-                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-                </svg>
-                Back
-              </button>
+            {step === 2 && (
+              <div>
+                <button onClick={() => setStep(1)} className="flex items-center gap-2 text-[11px] uppercase tracking-[0.14em] mb-8 transition-normal hover:text-brass-dark" style={{ color: "var(--text-tertiary)" }}>
+                  <Icon name="chevronRight" size={15} className="rotate-180" /> Back
+                </button>
 
-              <div className="text-center mb-8">
-                <div 
-                  className="w-14 h-14 mx-auto rounded-lg flex items-center justify-center text-2xl mb-4"
-                  style={{ 
-                    background: 'rgba(85, 88, 121, 0.1)',
-                    border: '1px solid rgba(85, 88, 121, 0.25)'
-                  }}
-                >
-                  {selectedRole === ROLES.INSTITUTION ? "🏛️" : "🎓"}
-                </div>
-                <h1 className="text-xl font-semibold mb-2" style={{ color: 'var(--text-primary)' }}>
-                  {selectedRole === ROLES.INSTITUTION ? "Institution Details" : "Your Details"}
-                </h1>
-                <p style={{ color: 'var(--text-secondary)' }}>Complete your profile to continue</p>
-              </div>
-
-              {/* Error Message */}
-              {(error || authError) && (
-                <div className="alert alert-error mb-6 animate-shake">
-                  <span>⚠️</span>
-                  <p className="text-sm">{error || authError}</p>
-                </div>
-              )}
-
-              <div className="space-y-4">
-                {/* Display Name */}
-                <div>
-                  <label className="form-label">
-                    {selectedRole === ROLES.INSTITUTION ? "Contact Name" : "Display Name"}
-                  </label>
-                  <input
-                    type="text"
-                    name="displayName"
-                    value={formData.displayName}
-                    onChange={handleInputChange}
-                    placeholder="John Doe"
-                    className="glass-input w-full px-4 py-3 rounded-lg"
-                  />
+                <div className="mb-9">
+                  <div className="w-12 h-12 flex items-center justify-center border border-brass/50 bg-brass/5 mb-5 text-brass-dark">
+                    <Icon name={selectedRole === ROLES.INSTITUTION ? "building" : "graduation"} size={22} />
+                  </div>
+                  <div className="flex items-baseline justify-between">
+                    <h2 className="display text-4xl">{selectedRole === ROLES.INSTITUTION ? "Institution details" : "Your details"}</h2>
+                    <span className="text-[10px] uppercase tracking-[0.2em] text-brass-dark">02 / 02</span>
+                  </div>
+                  <p className="text-sm mt-3" style={{ color: "var(--text-secondary)" }}>Complete your profile to continue.</p>
                 </div>
 
-                {/* Email */}
-                <div>
-                  <label className="form-label">
-                    Email Address
-                  </label>
-                  <input
-                    type="email"
-                    name="email"
-                    value={formData.email}
-                    onChange={handleInputChange}
-                    placeholder="john@example.com"
-                    className="glass-input w-full px-4 py-3 rounded-lg"
-                  />
-                </div>
-
-                {/* Institution-specific fields */}
-                {selectedRole === ROLES.INSTITUTION && (
-                  <>
-                    <div>
-                      <label className="form-label">
-                        Institution Name
-                      </label>
-                      <input
-                        type="text"
-                        name="institutionName"
-                        value={formData.institutionName}
-                        onChange={handleInputChange}
-                        placeholder="Massachusetts Institute of Technology"
-                        className="glass-input w-full px-4 py-3 rounded-lg"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="form-label">
-                        Institution Type
-                      </label>
-                      <select
-                        name="institutionType"
-                        value={formData.institutionType}
-                        onChange={handleInputChange}
-                        className="glass-input w-full px-4 py-3 rounded-lg"
-                      >
-                        <option value="">Select type...</option>
-                        {institutionTypes.map((type) => (
-                          <option key={type} value={type}>{type}</option>
-                        ))}
-                      </select>
-                    </div>
-                  </>
+                {(error || authError) && (
+                  <div className="alert alert-error mb-6 animate-shake"><Icon name="close" size={15} className="flex-shrink-0 mt-0.5" /><span>{error || authError}</span></div>
                 )}
 
-                {/* Terms */}
-                <div className="flex items-start gap-3 pt-4">
-                  <button
-                    onClick={() => setFormData((prev) => ({ ...prev, agreeTerms: !prev.agreeTerms }))}
-                    className="w-5 h-5 mt-0.5 rounded border-2 transition-normal flex-shrink-0 flex items-center justify-center"
-                    style={{
-                      background: formData.agreeTerms ? 'var(--accent)' : 'transparent',
-                      borderColor: formData.agreeTerms ? 'var(--accent)' : 'rgba(255,255,255,0.2)'
-                    }}
-                  >
-                    {formData.agreeTerms && (
-                      <svg className="w-3 h-3 text-black" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
-                      </svg>
-                    )}
-                  </button>
-                  <span className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-                    I agree to the{" "}
-                    <Link href="/terms" className="transition-normal" style={{ color: 'var(--primary)' }}>
-                      Terms of Service
-                    </Link>{" "}
-                    and{" "}
-                    <Link href="/privacy" className="transition-normal" style={{ color: 'var(--primary)' }}>
-                      Privacy Policy
-                    </Link>
-                  </span>
+                <div className="space-y-5">
+                  <div>
+                    <label className="form-label">{selectedRole === ROLES.INSTITUTION ? "Contact name" : "Display name"}</label>
+                    <input type="text" name="displayName" value={formData.displayName} onChange={handleInputChange} placeholder="John Doe" className="glass-input" />
+                  </div>
+                  <div>
+                    <label className="form-label">Email address</label>
+                    <input type="email" name="email" value={formData.email} onChange={handleInputChange} placeholder="john@example.com" className="glass-input" />
+                  </div>
+                  {selectedRole === ROLES.INSTITUTION && (
+                    <>
+                      <div>
+                        <label className="form-label">Institution name</label>
+                        <input type="text" name="institutionName" value={formData.institutionName} onChange={handleInputChange} placeholder="Institute of Technology" className="glass-input" />
+                      </div>
+                      <div>
+                        <label className="form-label">Institution type</label>
+                        <select name="institutionType" value={formData.institutionType} onChange={handleInputChange} className="glass-select">
+                          <option value="">Select type...</option>
+                          {institutionTypes.map((type) => <option key={type} value={type}>{type}</option>)}
+                        </select>
+                      </div>
+                    </>
+                  )}
+                  <div className="flex items-start gap-3 pt-2">
+                    <button onClick={() => setFormData((prev) => ({ ...prev, agreeTerms: !prev.agreeTerms }))} className={`w-4 h-4 mt-1 flex-shrink-0 flex items-center justify-center border transition-normal ${formData.agreeTerms ? "bg-ink border-ink" : "border-ink/30"}`}>
+                      {formData.agreeTerms && <Icon name="check" size={11} strokeWidth={3} className="text-white" />}
+                    </button>
+                    <span className="text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+                      I agree to the <span className="text-brass-dark border-b border-brass/50">Terms of Service</span> and <span className="text-brass-dark border-b border-brass/50">Privacy Policy</span>
+                    </span>
+                  </div>
                 </div>
-              </div>
 
-              {/* Signup Button */}
-              <button
-                onClick={handleSignup}
-                disabled={loading || !formData.agreeTerms}
-                className="w-full btn-primary py-3 rounded-lg font-medium mt-8 disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {loading ? (
-                  <span className="flex items-center justify-center gap-3">
-                    <div className="spinner"></div>
-                    Creating Account...
-                  </span>
-                ) : (
-                  <span className="flex items-center justify-center gap-2">
-                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
-                    </svg>
-                    Connect Wallet & Sign Up
-                  </span>
-                )}
-              </button>
-            </div>
-          )}
-        </div>
+                <button onClick={handleSignup} disabled={loading || !formData.agreeTerms} className="btn-primary w-full !py-4 mt-9">
+                  {loading ? <><span className="spinner" /> Creating account...</> : <><Icon name="bolt" size={16} /> Connect wallet & sign up</>}
+                </button>
+              </div>
+            )}
+          </div>
+        </main>
       </div>
     </>
   );

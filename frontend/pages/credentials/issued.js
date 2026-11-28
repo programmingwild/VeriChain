@@ -8,6 +8,10 @@ import { useRouter } from "next/router";
 import Head from "next/head";
 import Link from "next/link";
 import { useAuth, ROLES } from "../../context/AuthContext";
+import {
+  revokeCredential as revokeCredentialOnChain, connectWallet, switchNetwork,
+  clearCredentialCache, getCredentialsByIssuer, CONTRACT_ADDRESS, CHAIN_ID,
+} from "../../utils/contract";
 import Header from "../../components/Header";
 import BackButton from "../../components/BackButton";
 
@@ -39,21 +43,24 @@ const SAMPLE_CREDENTIALS = [
 
 export default function IssuedCredentialsPage() {
   const router = useRouter();
-  const { user, isAuthenticated, loading, isDemoUser } = useAuth();
+  const { user, isAuthenticated, loading, isDemoUser, hasRole } = useAuth();
   const [credentials, setCredentials] = useState([]);
   const [filter, setFilter] = useState("all");
   const [searchTerm, setSearchTerm] = useState("");
+  const [revokingId, setRevokingId] = useState(null);
+  const [revokeMessage, setRevokeMessage] = useState("");
 
   useEffect(() => {
     if (!loading && !isAuthenticated) {
       router.push("/login?redirect=/credentials/issued");
-    } else if (!loading && user?.role !== ROLES.INSTITUTION && user?.role !== ROLES.ADMIN) {
+    } else if (!loading && !hasRole(ROLES.INSTITUTION)) {
       router.push("/dashboard");
     }
-  }, [loading, isAuthenticated, user, router]);
+  }, [loading, isAuthenticated, hasRole, router]);
 
   // Load credentials (demo from localStorage + samples, or real from blockchain)
   useEffect(() => {
+    if (loading) return;
     if (isDemoUser) {
       // Load demo credentials from localStorage
       try {
@@ -65,7 +72,7 @@ export default function IssuedCredentialsPage() {
           title: cred.achievementName,
           issueDate: new Date(cred.issuedAt).toISOString().split('T')[0],
           expirationDate: null,
-          status: "active",
+          status: cred.status || "active",
           txHash: cred.txHash?.slice(0, 10) + '...',
           hasPrivateData: cred.hasPrivateData,
           isDemo: true,
@@ -76,17 +83,69 @@ export default function IssuedCredentialsPage() {
         setCredentials(SAMPLE_CREDENTIALS);
       }
     } else {
-      // In real mode, would fetch from blockchain
-      setCredentials(SAMPLE_CREDENTIALS);
+      // Real mode: read the issuer's tokens from the chain/event log.
+      let cancelled = false;
+      (async () => {
+        try {
+          const walletData = await connectWallet();
+          const signerAddress = await walletData.signer.getAddress();
+          const result = await getCredentialsByIssuer(signerAddress, CONTRACT_ADDRESS, CHAIN_ID);
+          if (!result.success) throw new Error(result.error);
+          const rows = result.credentials.map((c) => ({
+            id: Number(c.tokenId),
+            recipientAddress: c.holder,
+            recipientName: "",
+            title: `Credential #${c.tokenId}`,
+            issueDate: c.issuedAtDate ? c.issuedAtDate.toISOString().split("T")[0] : "",
+            expirationDate: null,
+            status: c.isRevoked || !c.isValid ? "revoked" : "active",
+            txHash: "",
+            hasPrivateData: false,
+            isDemo: false,
+          }));
+          if (!cancelled) setCredentials(rows);
+        } catch (err) {
+          console.error("Load issued credentials error:", err);
+          if (!cancelled) setCredentials([]);
+        }
+      })();
+      return () => { cancelled = true; };
     }
-  }, [isDemoUser]);
+  }, [loading, isDemoUser]);
 
-  const handleRevoke = (id) => {
-    setCredentials((prev) =>
-      prev.map((cred) =>
-        cred.id === id ? { ...cred, status: "revoked" } : cred
-      )
-    );
+  const handleRevoke = async (cred) => {
+    if (cred.status === "revoked" || revokingId === cred.id) return;
+    setRevokingId(cred.id);
+    setRevokeMessage("");
+    try {
+      if (cred.isDemo || isDemoUser) {
+        const stored = JSON.parse(localStorage.getItem("demo_credentials") || "[]");
+        localStorage.setItem("demo_credentials", JSON.stringify(
+          stored.map((c) => String(c.tokenId) === String(cred.id)
+            ? { ...c, status: "revoked", isRevoked: true } : c)
+        ));
+        setCredentials((prev) => prev.map((c) => c.id === cred.id ? { ...c, status: "revoked" } : c));
+        setRevokeMessage(`Demo credential #${cred.id} revoked locally (no on-chain transaction).`);
+        return;
+      }
+
+      if (!CONTRACT_ADDRESS) throw new Error("Contract address not configured");
+      const walletData = await connectWallet();
+      let signer = walletData.signer;
+      if (walletData.chainId !== CHAIN_ID) {
+        await switchNetwork(CHAIN_ID);
+        signer = (await connectWallet()).signer;
+      }
+      const result = await revokeCredentialOnChain(signer, cred.id, CONTRACT_ADDRESS);
+      if (!result.success) throw new Error(result.error || "Revoke failed");
+      clearCredentialCache();
+      setCredentials((prev) => prev.map((c) => c.id === cred.id ? { ...c, status: "revoked" } : c));
+      setRevokeMessage(`Credential #${cred.id} revoked on-chain. Tx: ${result.transactionHash}`);
+    } catch (err) {
+      setRevokeMessage(`Revoke failed: ${err.message || err}`);
+    } finally {
+      setRevokingId(null);
+    }
   };
 
   const filteredCredentials = credentials.filter((cred) => {
@@ -147,6 +206,10 @@ export default function IssuedCredentialsPage() {
               <span>+</span> Issue New
             </Link>
           </div>
+
+          {revokeMessage && (
+            <div className="alert alert-info mb-6"><span>{revokeMessage}</span></div>
+          )}
 
           {/* Stats */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
@@ -253,11 +316,12 @@ export default function IssuedCredentialsPage() {
                     <td className="p-4 text-right">
                       {cred.status === "active" ? (
                         <button
-                          onClick={() => handleRevoke(cred.id)}
+                          onClick={() => handleRevoke(cred)}
+                          disabled={revokingId === cred.id}
                           className="text-sm transition-normal"
                           style={{ color: '#b85c5c' }}
                         >
-                          Revoke
+                          {revokingId === cred.id ? "Revoking..." : "Revoke"}
                         </button>
                       ) : (
                         <span className="text-sm" style={{ color: 'var(--text-tertiary)' }}>Revoked</span>

@@ -8,12 +8,19 @@ import { useRouter } from "next/router";
 import Head from "next/head";
 import Link from "next/link";
 import { useAuth, ROLES } from "../../context/AuthContext";
+import {
+  getReadOnlyContract, getContractWithSigner, connectWallet, switchNetwork,
+  CONTRACT_ADDRESS, CHAIN_ID, getNetworkConfig,
+} from "../../utils/contract";
 import Header from "../../components/Header";
 import BackButton from "../../components/BackButton";
 
+const STORAGE_KEY = "verichain_admin_settings";
+const LOCAL_KEYS = ["defaultExpirationDays", "maxBatchSize", "requireMetadataValidation", "allowExpiredRevocation"];
+
 export default function SettingsPage() {
   const router = useRouter();
-  const { user, isAuthenticated, loading, hasRole } = useAuth();
+  const { user, isAuthenticated, loading, hasRole, isDemoUser } = useAuth();
   const [settings, setSettings] = useState({
     contractPaused: false,
     defaultExpirationDays: 365,
@@ -23,6 +30,9 @@ export default function SettingsPage() {
   });
   const [actionLoading, setActionLoading] = useState(false);
   const [success, setSuccess] = useState("");
+  const [error, setError] = useState("");
+  const [pauseAvailable, setPauseAvailable] = useState(false);
+  const [contractVersion, setContractVersion] = useState("v1");
 
   useEffect(() => {
     if (!loading && (!isAuthenticated || !hasRole(ROLES.ADMIN))) {
@@ -30,26 +40,100 @@ export default function SettingsPage() {
     }
   }, [loading, isAuthenticated, hasRole, router]);
 
-  const handleToggle = (key) => {
-    setSettings((prev) => ({ ...prev, [key]: !prev[key] }));
-    setSuccess(`Setting updated: ${key}`);
-    setTimeout(() => setSuccess(""), 3000);
+  // Persist local preferences and detect whether the deployed contract
+  // actually supports pause/unpause.
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+      setSettings((prev) => ({
+        ...prev,
+        ...Object.fromEntries(LOCAL_KEYS.filter((k) => k in saved).map((k) => [k, saved[k]])),
+        contractPaused: isDemoUser ? Boolean(saved.contractPaused) : prev.contractPaused,
+      }));
+    } catch { /* keep defaults */ }
+  }, [isDemoUser]);
+
+  useEffect(() => {
+    if (isDemoUser || !CONTRACT_ADDRESS) return;
+    let active = true;
+    (async () => {
+      try {
+        const paused = await getReadOnlyContract(CONTRACT_ADDRESS, CHAIN_ID).paused();
+        if (!active) return;
+        setPauseAvailable(true);
+        setContractVersion("v2");
+        setSettings((prev) => ({ ...prev, contractPaused: Boolean(paused) }));
+      } catch {
+        if (active) {
+          setPauseAvailable(false);
+          setContractVersion("v1");
+        }
+      }
+    })();
+    return () => { active = false; };
+  }, [isDemoUser]);
+
+  const persistLocal = (next) => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+      LOCAL_KEYS.forEach((key) => { saved[key] = next[key]; });
+      if (isDemoUser) saved.contractPaused = next.contractPaused;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+    } catch { /* storage unavailable — in-memory still works */ }
   };
 
-  const handleSave = async () => {
+  const handleToggle = async (key) => {
+    setError("");
+    const next = !settings[key];
+
+    if (key !== "contractPaused") {
+      setSettings((prev) => ({ ...prev, [key]: next }));
+      setSuccess(`Setting updated: ${key} (save to persist)`);
+      return;
+    }
+
+    if (isDemoUser) {
+      setSettings((prev) => ({ ...prev, contractPaused: next }));
+      persistLocal({ ...settings, contractPaused: next });
+      setSuccess("Demo pause state saved locally (no transaction).");
+      return;
+    }
+
+    if (!pauseAvailable) {
+      setError("Pause is not supported by the deployed V1 contract. Deploy VeriChainCredentialV2 to enable on-chain pause/unpause.");
+      return;
+    }
+
     setActionLoading(true);
     try {
-      // In production, this would save to blockchain/backend
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-      setSuccess("All settings saved successfully");
+      const walletData = await connectWallet();
+      let signer = walletData.signer;
+      if (walletData.chainId !== CHAIN_ID) {
+        await switchNetwork(CHAIN_ID);
+        signer = (await connectWallet()).signer;
+      }
+      const contract = getContractWithSigner(signer, CONTRACT_ADDRESS);
+      const role = await contract.ADMIN_ROLE();
+      if (!(await contract.hasRole(role, await signer.getAddress()))) {
+        throw new Error("Connected wallet does not have ADMIN_ROLE");
+      }
+      const tx = next ? await contract.pause() : await contract.unpause();
+      await tx.wait();
+      setSettings((prev) => ({ ...prev, contractPaused: next }));
+      setSuccess(next ? "Contract paused on-chain." : "Contract unpaused on-chain.");
     } catch (err) {
-      console.error(err);
+      setError(err.reason || err.message || "Failed to change pause state");
     } finally {
       setActionLoading(false);
     }
   };
 
-  if (loading || !isAuthenticated) {
+  const handleSave = () => {
+    persistLocal(settings);
+    setSuccess("Local preferences saved. On-chain pause changes require a transaction.");
+  };
+
+  if (loading || !isAuthenticated || !hasRole(ROLES.ADMIN)) {
     return (
       <div className="min-h-screen flex items-center justify-center animated-bg">
         <div className="glass-card p-8 rounded-lg">
@@ -67,7 +151,11 @@ export default function SettingsPage() {
         {
           key: "contractPaused",
           label: "Pause Contract",
-          description: "Temporarily disable all contract operations",
+          description: pauseAvailable
+            ? "Temporarily disable all contract operations (V2, on-chain)"
+            : isDemoUser
+              ? "Demo only — simulated locally, no transaction is sent"
+              : "Unavailable on V1 — deploy VeriChainCredentialV2 to enable pause/unpause",
           type: "toggle",
           danger: true,
         },
@@ -174,6 +262,13 @@ export default function SettingsPage() {
             </div>
           )}
 
+          {error && (
+            <div className="alert alert-error mb-6 animate-fade-in">
+              <span>⚠️</span>
+              <span>{error}</span>
+            </div>
+          )}
+
           {/* Settings Groups */}
           <div className="space-y-6">
             {settingsGroups.map((group) => (
@@ -196,6 +291,8 @@ export default function SettingsPage() {
                       {setting.type === "toggle" ? (
                         <button
                           onClick={() => handleToggle(setting.key)}
+                           disabled={actionLoading || (setting.key === "contractPaused" && !pauseAvailable && !isDemoUser)}
+                           title={setting.key === "contractPaused" && !pauseAvailable && !isDemoUser ? "Requires VeriChainCredentialV2" : undefined}
                           className="relative w-12 h-7 rounded-full transition-normal"
                           style={{
                             background: settings[setting.key]
@@ -234,15 +331,17 @@ export default function SettingsPage() {
             <div className="grid md:grid-cols-2 gap-4 text-sm">
               <div>
                 <p style={{ color: 'var(--text-tertiary)' }}>Contract Address</p>
-                <p className="font-mono" style={{ color: 'var(--text-primary)' }}>0x5FbDB2315678afecb367f032d93F642f64180aa3</p>
+                <p className="font-mono break-all" style={{ color: 'var(--text-primary)' }}>{CONTRACT_ADDRESS || "Not configured"}</p>
               </div>
               <div>
                 <p style={{ color: 'var(--text-tertiary)' }}>Network</p>
-                <p style={{ color: 'var(--text-primary)' }}>Localhost (Chain ID: 31337)</p>
+                <p style={{ color: 'var(--text-primary)' }}>{getNetworkConfig(CHAIN_ID).name} (Chain ID: {CHAIN_ID})</p>
               </div>
               <div>
                 <p style={{ color: 'var(--text-tertiary)' }}>Contract Version</p>
-                <p style={{ color: 'var(--text-primary)' }}>VeriChainCredentialV2</p>
+                <p style={{ color: 'var(--text-primary)' }}>
+                  {contractVersion === "v2" ? "VeriChainCredentialV2" : "VeriChainCredential (V1)"}
+                </p>
               </div>
               <div>
                 <p style={{ color: 'var(--text-tertiary)' }}>Owner</p>

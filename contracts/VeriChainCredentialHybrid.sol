@@ -68,6 +68,9 @@ contract VeriChainCredentialHybrid is ERC721, ERC721URIStorage, Ownable {
     mapping(uint256 => mapping(address => PrivateDataAccess)) public privateDataAccess;
     mapping(uint256 => address[]) private accessList; // Track who has access
 
+    // V1-compatible credential revocation state
+    mapping(uint256 => bool) public revokedCredentials;
+
     // ============ Events ============
 
     event CredentialIssued(
@@ -91,6 +94,11 @@ contract VeriChainCredentialHybrid is ERC721, ERC721URIStorage, Ownable {
 
     event InstitutionAuthorized(address indexed institution);
     event InstitutionRevoked(address indexed institution);
+    event CredentialRevoked(
+        uint256 indexed tokenId,
+        address indexed revokedBy,
+        uint256 timestamp
+    );
 
     // ============ Errors ============
 
@@ -101,6 +109,9 @@ contract VeriChainCredentialHybrid is ERC721, ERC721URIStorage, Ownable {
     error NoPrivateData();
     error InvalidExpiration();
     error AccessExpired();
+    error CredentialNotFound();
+    error CredentialAlreadyRevoked();
+    error OnlyIssuerCanRevoke();
 
     // ============ Constructor ============
 
@@ -319,6 +330,46 @@ contract VeriChainCredentialHybrid is ERC721, ERC721URIStorage, Ownable {
 
     function totalSupply() external view returns (uint256) {
         return _tokenIdCounter;
+    }
+
+    // ============ Credential Revocation & Verification (V1-compatible) ============
+
+    /**
+     * @notice Revoke a credential. Callable by its issuer or the contract owner.
+     */
+    function revokeCredential(uint256 tokenId) external {
+        if (_ownerOf(tokenId) == address(0)) revert CredentialNotFound();
+        if (revokedCredentials[tokenId]) revert CredentialAlreadyRevoked();
+
+        address issuer = publicData[tokenId].issuer;
+        if (msg.sender != issuer && msg.sender != owner()) revert OnlyIssuerCanRevoke();
+
+        revokedCredentials[tokenId] = true;
+        emit CredentialRevoked(tokenId, msg.sender, block.timestamp);
+    }
+
+    /**
+     * @notice V1-compatible verification, including issuer authorization.
+     */
+    function verifyCredential(uint256 tokenId) external view returns (
+        bool isValid,
+        address issuer,
+        address holder,
+        uint256 issuedAt
+    ) {
+        holder = _ownerOf(tokenId);
+        if (holder == address(0)) return (false, address(0), address(0), 0);
+
+        CredentialPublicData memory data = publicData[tokenId];
+        issuer = data.issuer;
+        issuedAt = data.issueDate;
+        isValid = !revokedCredentials[tokenId] && authorizedInstitutions[issuer];
+        return (isValid, issuer, holder, issuedAt);
+    }
+
+    /** @notice V1 parity helper used by the verification utilities. */
+    function isAuthorizedInstitution(address institution) external view returns (bool) {
+        return authorizedInstitutions[institution];
     }
 
     // ============ Soulbound Override ============

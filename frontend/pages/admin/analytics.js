@@ -28,7 +28,7 @@ export default function AnalyticsPage() {
     }
   }, [loading, isAuthenticated, hasRole, router]);
 
-  if (loading || !isAuthenticated) {
+  if (loading || !isAuthenticated || !hasRole(ROLES.ADMIN)) {
     return (
       <div className="min-h-screen flex items-center justify-center animated-bg">
         <div className="glass-card p-8 rounded-lg">

@@ -13,7 +13,7 @@ import Header from '../components/Header';
 import BackButton from '../components/BackButton';
 import { useAuth } from '../context/AuthContext';
 import { useRouter } from 'next/router';
-import { preloadIncoModules } from '../utils/inco';
+import { preloadIncoModules, useVeriChainEncryption } from '../utils/inco';
 
 // Lazy load the EncryptedCredentialInput - only loads when user toggles private data
 const EncryptedCredentialInput = dynamic(
@@ -42,7 +42,8 @@ const HYBRID_CONTRACT_ABI = [
 ];
 
 export default function IssueHybrid() {
-  const { user, isInstitution, isAuthenticated, isDemoUser } = useAuth();
+  const { user, isInstitution, isAuthenticated, isDemoUser, loading: authLoading } = useAuth();
+  const { isRealFHE, getConfig } = useVeriChainEncryption();
   const router = useRouter();
 
   // Form state
@@ -88,12 +89,15 @@ export default function IssueHybrid() {
 
   // Check authorization
   useEffect(() => {
+    // Wait for session restore before redirecting — otherwise a valid demo
+    // session gets sent to /login on first render.
+    if (authLoading) return;
     if (!isAuthenticated) {
       router.push('/login');
     } else if (!isInstitution) {
       router.push('/dashboard');
     }
-  }, [isAuthenticated, isInstitution, router]);
+  }, [authLoading, isAuthenticated, isInstitution, router]);
 
   const validateForm = () => {
     if (!recipientName.trim()) {
@@ -181,15 +185,38 @@ export default function IssueHybrid() {
 
       const provider = new ethers.BrowserProvider(window.ethereum);
       const signer = await provider.getSigner();
-      
+
+      // FHE handles are bound to a contract on a specific chain — never send
+      // a transaction while the wallet is on a different network.
+      const expectedChainId = parseInt(process.env.NEXT_PUBLIC_CHAIN_ID || '8119', 10);
+      const needsIncoChain = includePrivateData && isRealFHE;
+      const requiredChainId = needsIncoChain ? getConfig().CHAIN_ID : expectedChainId;
+      const network = await provider.getNetwork();
+      if (Number(network.chainId) !== requiredChainId) {
+        throw new Error(needsIncoChain
+          ? `Real Inco FHE requires Base Sepolia (${requiredChainId}); wallet is on ${Number(network.chainId)}. Switch networks or disable real FHE.`
+          : `Please switch your wallet to chain ${expectedChainId} before issuing (currently ${Number(network.chainId)})`);
+      }
+
+      // Real FHE handles can only be used by a contract on the Inco chain.
+      let targetContract = contractAddress;
+      if (needsIncoChain) {
+        targetContract = process.env.NEXT_PUBLIC_INCO_CONTRACT_ADDRESS || '';
+        if (!targetContract || !ethers.isAddress(targetContract)) {
+          throw new Error('Set NEXT_PUBLIC_INCO_CONTRACT_ADDRESS to a hybrid contract on Base Sepolia before enabling real FHE');
+        }
+      }
+
       const contract = new ethers.Contract(
-        contractAddress,
+        targetContract,
         HYBRID_CONTRACT_ABI,
         signer
       );
 
-      // Check if authorized
-      const isAuthorized = await contract.authorizedInstitutions(user?.address);
+      // Check the address that will actually sign the transaction, not the
+      // possibly stale AuthContext user address.
+      const signerAddress = await signer.getAddress();
+      const isAuthorized = await contract.authorizedInstitutions(signerAddress);
       if (!isAuthorized) {
         throw new Error('Your institution is not authorized to issue credentials');
       }
@@ -204,10 +231,25 @@ export default function IssueHybrid() {
         issuedAt: new Date().toISOString(),
         hasPrivateData: includePrivateData
       };
-      const metadataURI = `data:application/json;base64,${btoa(JSON.stringify(metadata))}`;
+      // btoa() throws on non-Latin1 names; encode UTF-8 bytes explicitly.
+      const metadataBytes = new TextEncoder().encode(JSON.stringify(metadata));
+      let binary = '';
+      metadataBytes.forEach((byte) => { binary += String.fromCharCode(byte); });
+      const metadataURI = `data:application/json;base64,${btoa(binary)}`;
 
       let tx;
-      
+
+      // Inco handles are hex values; store the raw bytes, not the ASCII text
+      // of the hex string, so they can be fed back to decryption later.
+      const toHandleBytes = (handle) => {
+        if (!handle) return '0x';
+        try {
+          return ethers.isHexString(handle) ? ethers.getBytes(handle) : ethers.toUtf8Bytes(handle);
+        } catch {
+          return ethers.toUtf8Bytes(handle);
+        }
+      };
+
       if (includePrivateData && encryptedData) {
         // Issue with private data
         tx = await contract.issueCredentialWithPrivateData(
@@ -216,9 +258,9 @@ export default function IssueHybrid() {
           achievementName,
           achievementDescription || '',
           metadataURI,
-          ethers.toUtf8Bytes(encryptedData.encryptedStudentId || ''),
-          ethers.toUtf8Bytes(encryptedData.encryptedGrade || ''),
-          ethers.toUtf8Bytes(encryptedData.encryptedPersonalData || '')
+          toHandleBytes(encryptedData.encryptedStudentId),
+          toHandleBytes(encryptedData.encryptedGrade),
+          toHandleBytes(encryptedData.encryptedPersonalData)
         );
       } else {
         // Issue standard credential

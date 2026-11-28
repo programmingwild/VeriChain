@@ -1,5 +1,11 @@
 # VeriChain V2 Upgrade Guide
 
+> **Status:** V2 is **not currently deployed** and the frontend still targets V1
+> (`authorizeInstitution`, `isAuthorizedInstitution`, 1-argument `revokeCredential`).
+> `scripts/deploy-v2.js`, referenced below, does not exist yet. This guide is
+> forward-looking only. The hybrid contract exposes the V1-compatible
+> verification surface and is the only other contract the current UI supports.
+
 ## Overview
 
 VeriChainCredentialV2 is an enhanced version of the original contract with additional features for production use. This guide covers the new features and migration path.

@@ -10,7 +10,9 @@ const express = require("express");
 const cors = require("cors");
 const multer = require("multer");
 const QRCode = require("qrcode");
+const crypto = require("crypto");
 const { ethers } = require("ethers");
+const { createNonce, verifySignedRequest } = require("./serverAuth");
 
 const {
   createCredentialMetadata,
@@ -86,6 +88,11 @@ app.post("/api/ipfs/metadata", async (req, res) => {
       });
     }
 
+    if (process.env.ALLOW_UNAUTHENTICATED_IPFS_UPLOAD !== "true" || req.body.authToken) {
+      const auth = verifySignedRequest(req.body, "ipfs-upload", "institutionWallet");
+      if (!auth.ok) return res.status(401).json({ success: false, error: auth.error });
+    }
+
     // Create properly formatted metadata
     const metadata = createCredentialMetadata({
       name,
@@ -119,8 +126,11 @@ app.post("/api/ipfs/metadata", async (req, res) => {
         metadata,
       });
     } else {
-      // Fallback to local storage for development
-      const localHash = `QmLocal${Date.now()}${Math.random().toString(36).slice(2, 10)}`;
+      // In-process development fallback: content-addressed, never fabricated.
+      if (process.env.NODE_ENV === "production" && process.env.ALLOW_LOCAL_IPFS_FALLBACK === "false") {
+        return res.status(503).json({ success: false, error: `IPFS upload unavailable: ${result.error || "Pinata not configured"}` });
+      }
+      const localHash = `QmLocal${crypto.createHash("sha256").update(JSON.stringify(metadata)).digest("hex").slice(0, 32)}`;
       localMetadataStore.set(localHash, metadata);
       
       console.log(`Stored locally: ${localHash}`);
@@ -235,15 +245,14 @@ app.post("/api/verify-signature", async (req, res) => {
       });
     }
 
-    // Recover the address from the signature
-    const recoveredAddress = ethers.verifyMessage(message, signature);
-
-    const isValid = recoveredAddress.toLowerCase() === expectedAddress.toLowerCase();
-
+    const auth = verifySignedRequest(req.body, "authenticate", "expectedAddress");
+    if (!auth.ok) {
+      return res.status(401).json({ success: false, isValid: false, error: auth.error });
+    }
     res.json({
       success: true,
-      isValid,
-      recoveredAddress,
+      isValid: true,
+      recoveredAddress: auth.claims.address,
       expectedAddress,
     });
   } catch (error) {
@@ -259,12 +268,24 @@ app.post("/api/verify-signature", async (req, res) => {
  * GET /api/auth/nonce
  */
 app.get("/api/auth/nonce", (req, res) => {
-  const nonce = `VeriChain Authentication\nNonce: ${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  res.json({
-    success: true,
-    nonce,
-    timestamp: Date.now(),
-  });
+  res.set("Cache-Control", "no-store");
+  const { address, purpose } = req.query;
+  if (typeof address !== "string" || !ethers.isAddress(address)) {
+    return res.status(400).json({ success: false, error: "A valid address query parameter is required" });
+  }
+  try {
+    const nonce = createNonce({ address, purpose: typeof purpose === "string" ? purpose : "authenticate" });
+    res.json({
+      success: true,
+      nonce: nonce.message,
+      message: nonce.message,
+      authToken: nonce.token,
+      nonceId: nonce.nonceId,
+      expiresAt: nonce.expiresAt,
+    });
+  } catch (err) {
+    res.status(503).json({ success: false, error: err.message });
+  }
 });
 
 // ============ QR Code Generation ============

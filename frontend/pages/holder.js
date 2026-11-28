@@ -29,6 +29,8 @@ import {
 } from "../utils/contract";
 import CredentialCard from "../components/CredentialCard";
 import BackButton from "../components/BackButton";
+import Brand from "../components/Brand";
+import Icon from "../components/Icon";
 
 export default function HolderPortal() {
   const router = useRouter();
@@ -209,7 +211,7 @@ export default function HolderPortal() {
 
   // Real-time: Listen for credential events on the blockchain
   useEffect(() => {
-    if (!walletAddress || !mounted) return;
+    if (!walletAddress || !mounted || isDemoUser) return;
 
     let contract;
     let isSubscribed = true;
@@ -255,18 +257,18 @@ export default function HolderPortal() {
     return () => {
       isSubscribed = false;
     };
-  }, [walletAddress, mounted, fetchCredentialsFromBlockchain]);
+  }, [walletAddress, mounted, isDemoUser, fetchCredentialsFromBlockchain]);
 
   // Auto-refresh every 30 seconds
   useEffect(() => {
-    if (!walletAddress || !autoRefresh) return;
+    if (!walletAddress || !autoRefresh || isDemoUser) return;
 
     const interval = setInterval(() => {
       fetchCredentialsFromBlockchain();
     }, 30000);
 
     return () => clearInterval(interval);
-  }, [walletAddress, autoRefresh, fetchCredentialsFromBlockchain]);
+  }, [walletAddress, autoRefresh, isDemoUser, fetchCredentialsFromBlockchain]);
 
   const network = getNetworkConfig(CHAIN_ID);
 
@@ -291,29 +293,19 @@ export default function HolderPortal() {
 
         {/* Header */}
         <header className="relative z-10 py-4" style={{ borderBottom: '1px solid var(--acrylic-border)' }}>
-          <div className="max-w-6xl mx-auto px-4 flex items-center justify-between">
+          <div className="max-w-6xl mx-auto px-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-4">
               <BackButton fallbackPath="/" />
-              <Link href="/" className="flex items-center gap-3">
-                <div 
-                  className="w-10 h-10 rounded-lg flex items-center justify-center"
-                  style={{ background: 'var(--primary)' }}
-                >
-                  <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-                  </svg>
-                </div>
-                <div>
-                  <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>VeriChain</span>
-                  <span className="text-sm block" style={{ color: 'var(--text-tertiary)' }}>Holder Portal</span>
-                </div>
-              </Link>
+              <div className="flex items-center gap-3">
+                <Brand size="sm" showTagline />
+                <span className="hidden sm:block chip chip-cyan !text-[10px]">Holder Portal</span>
+              </div>
             </div>
 
             {walletAddress ? (
               <div className="flex items-center gap-3">
                 <div 
-                  className="px-4 py-2 rounded-lg"
+                  className="hidden sm:block px-4 py-2 rounded-lg"
                   style={{ background: 'var(--bg-elevated)', border: '1px solid var(--acrylic-border)' }}
                 >
                   <span className="text-xs block" style={{ color: 'var(--text-tertiary)' }}>Connected</span>
@@ -341,14 +333,12 @@ export default function HolderPortal() {
           {/* Hero Section */}
           {!walletAddress && (
             <div className="text-center mb-12 animate-fade-in-down">
-              <div 
-                className="w-20 h-20 mx-auto mb-6 rounded-2xl flex items-center justify-center"
-                style={{ background: 'rgba(85, 88, 121, 0.1)', border: '1px solid rgba(85, 88, 121, 0.25)' }}
-              >
-                <span className="text-4xl">🎓</span>
-              </div>
-              <h1 className="text-3xl md:text-4xl font-semibold mb-4" style={{ color: 'var(--text-primary)' }}>
-                Your Achievement Portfolio
+              <span className="w-20 h-20 mx-auto mb-6 flex items-center justify-center border border-brass/50 bg-brass/5 animate-float text-brass-dark">
+                <Icon name="graduation" size={34} strokeWidth={1.4} />
+              </span>
+              <span className="section-label mb-4">Your collection</span>
+              <h1 className="display text-4xl md:text-5xl mb-4">
+                Your Achievement <span className="serif-italic">Portfolio</span>
               </h1>
               <p className="text-lg max-w-2xl mx-auto mb-8" style={{ color: 'var(--text-secondary)' }}>
                 Connect your wallet to view all blockchain credentials issued to your address.
@@ -368,9 +358,7 @@ export default function HolderPortal() {
                   </>
                 ) : (
                   <>
-                    <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
-                    </svg>
+                    <Icon name="wallet" size={20} />
                     <span>Connect Wallet</span>
                   </>
                 )}
@@ -378,29 +366,26 @@ export default function HolderPortal() {
 
               {error && (
                 <div className="mt-6 max-w-md mx-auto glass-card p-4 rounded-lg animate-shake" style={{ background: 'var(--error-subtle)', border: '1px solid rgba(184, 92, 92, 0.3)' }}>
-                  <p className="text-sm" style={{ color: 'var(--error)' }}>⚠️ {error}</p>
+                  <p className="text-sm" style={{ color: 'var(--error)' }}><Icon name="close" size={15} className="inline mr-1 -mt-0.5" /> {error}</p>
                 </div>
               )}
 
               {/* How It Works */}
               <div className="mt-16 grid md:grid-cols-4 gap-4">
                 {[
-                  { icon: "🔗", title: "Connect Wallet", desc: "Use MetaMask or any Web3 wallet" },
-                  { icon: "⛓️", title: "Query Blockchain", desc: "We check the smart contract" },
-                  { icon: "📜", title: "Fetch Credentials", desc: "All certificates owned by you" },
-                  { icon: "👁️", title: "View & Share", desc: "Download or share your achievements" },
+                  { icon: "wallet", title: "Connect Wallet", desc: "Use MetaMask or any Web3 wallet" },
+                  { icon: "network", title: "Query Blockchain", desc: "We check the smart contract" },
+                  { icon: "file", title: "Fetch Credentials", desc: "All certificates owned by you" },
+                  { icon: "share", title: "View & Share", desc: "Download or share your achievements" },
                 ].map((step, idx) => (
                   <div 
                     key={idx}
-                    className="glass-card p-5 rounded-lg text-center animate-fade-in-up"
+                    className="glass-card glass-card-interactive p-5 rounded-xl text-center animate-fade-in-up"
                     style={{ animationDelay: `${0.1 * idx}s` }}
                   >
-                    <div 
-                      className="w-12 h-12 mx-auto mb-3 rounded-lg flex items-center justify-center text-xl"
-                      style={{ background: 'rgba(85, 88, 121, 0.1)', border: '1px solid rgba(85, 88, 121, 0.25)' }}
-                    >
-                      {step.icon}
-                    </div>
+                    <span className="icon-box mx-auto mb-3" style={{ color: "#c4b5fd" }}>
+                      <Icon name={step.icon} size={20} />
+                    </span>
                     <h3 className="font-medium mb-1" style={{ color: 'var(--text-primary)' }}>{step.title}</h3>
                     <p className="text-sm" style={{ color: 'var(--text-tertiary)' }}>{step.desc}</p>
                   </div>
@@ -416,8 +401,9 @@ export default function HolderPortal() {
               <div className="glass-card p-6 rounded-xl mb-8">
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                   <div>
-                    <h1 className="text-2xl font-semibold mb-1" style={{ color: 'var(--text-primary)' }}>
-                      My Credentials 🎓
+                    <span className="section-label mb-3">Achievement portfolio</span>
+                    <h1 className="display text-3xl mb-1">
+                      My Credentials
                     </h1>
                     <p style={{ color: 'var(--text-secondary)' }}>
                       Credentials issued to wallet{" "}
@@ -432,9 +418,7 @@ export default function HolderPortal() {
                       disabled={loading}
                       className="btn-secondary px-4 py-2 rounded-lg inline-flex items-center gap-2"
                     >
-                      <svg className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                      </svg>
+                      <Icon name="refresh" size={16} className={loading ? "animate-spin" : ""} />
                       Refresh
                     </button>
                   </div>
@@ -444,7 +428,7 @@ export default function HolderPortal() {
               {/* Error Display */}
               {error && (
                 <div className="glass-card p-4 rounded-lg mb-6" style={{ background: 'var(--error-subtle)', border: '1px solid rgba(184, 92, 92, 0.3)' }}>
-                  <p className="text-sm" style={{ color: 'var(--error)' }}>⚠️ {error}</p>
+                  <p className="text-sm" style={{ color: 'var(--error)' }}><Icon name="close" size={15} className="inline mr-1 -mt-0.5" /> {error}</p>
                 </div>
               )}
 
@@ -496,7 +480,7 @@ export default function HolderPortal() {
               {/* Empty State */}
               {!loading && credentials.length === 0 && (
                 <div className="glass-card p-12 rounded-xl text-center">
-                  <div className="text-6xl mb-4">📭</div>
+                  <span className="icon-box mx-auto mb-4 !w-16 !h-16"><Icon name="inbox" size={30} /></span>
                   <h2 className="text-xl font-semibold mb-2" style={{ color: 'var(--text-primary)' }}>
                     No Credentials Found
                   </h2>

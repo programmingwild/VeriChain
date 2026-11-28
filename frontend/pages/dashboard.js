@@ -1,6 +1,5 @@
 /**
- * VeriChain Dashboard Page
- * Role-based dashboard with glassmorphism design
+ * VeriChain Dashboard — editorial control center.
  */
 
 import { useState, useEffect } from "react";
@@ -9,247 +8,186 @@ import Head from "next/head";
 import Link from "next/link";
 import { useAuth, ROLES } from "../context/AuthContext";
 import Header from "../components/Header";
-import BackButton from "../components/BackButton";
+import Icon from "../components/Icon";
 
 export default function DashboardPage() {
   const router = useRouter();
   const { user, isAuthenticated, loading, logout, hasRole } = useAuth();
-  const [stats, setStats] = useState({
-    credentials: 0,
-    issued: 0,
-    verified: 0,
-  });
+  const [stats, setStats] = useState({ credentials: 0, issued: 0, verified: 0 });
 
   useEffect(() => {
-    if (!loading && !isAuthenticated) {
-      router.push("/login?redirect=/dashboard");
-    }
+    if (!loading && !isAuthenticated) router.push("/login?redirect=/dashboard");
   }, [loading, isAuthenticated, router]);
 
+  useEffect(() => {
+    try {
+      const isIssuer = user?.role === ROLES.INSTITUTION || user?.role === ROLES.ADMIN;
+      const issued = JSON.parse(localStorage.getItem("demo_credentials") || "[]");
+      const held = JSON.parse(localStorage.getItem("verichain_credentials") || "[]");
+      const relevant = isIssuer ? issued : held;
+      const active = relevant.filter((c) => {
+        const status = String(c.status || "").toLowerCase();
+        return c.isRevoked !== true && status !== "revoked" && c.isValid !== false;
+      });
+      setStats({
+        credentials: relevant.length,
+        issued: isIssuer ? issued.length : held.length,
+        verified: active.length,
+      });
+    } catch { /* keep zero state */ }
+  }, [user?.role]);
+
   if (loading || !isAuthenticated) {
-    return (
-      <div className="min-h-screen flex items-center justify-center animated-bg">
-        <div className="glass-card p-8 rounded-lg">
-          <div className="loading-spinner mx-auto"></div>
-        </div>
-      </div>
-    );
+    return <div className="min-h-screen flex items-center justify-center animated-bg"><div className="glass-card p-10"><div className="loading-spinner mx-auto" /></div></div>;
   }
 
   const quickActions = {
     [ROLES.ADMIN]: [
-      { title: "Manage Institutions", icon: "🏛️", href: "/admin/institutions", color: "#555879" },
-      { title: "System Settings", icon: "⚙️", href: "/admin/settings", color: "#98A1BC" },
-      { title: "View Analytics", icon: "📊", href: "/admin/analytics", color: "#5D8A66" },
-      { title: "Issue Credentials", icon: "📜", href: "/issue", color: "#C4A35A" },
+      { title: "Manage institutions", icon: "building", href: "/admin/institutions" },
+      { title: "System settings", icon: "settings", href: "/admin/settings" },
+      { title: "View analytics", icon: "chart", href: "/admin/analytics" },
+      { title: "Issue credentials", icon: "file", href: "/issue" },
     ],
     [ROLES.INSTITUTION]: [
-      { title: "Issue Credential", icon: "📜", href: "/issue", color: "#555879" },
-      { title: "View Issued", icon: "📋", href: "/credentials/issued", color: "#5D8A66" },
-      { title: "Batch Issue", icon: "📦", href: "/issue/batch", color: "#C4A35A" },
-      { title: "Institution Profile", icon: "🏛️", href: "/profile", color: "#98A1BC" },
+      { title: "Issue credential", icon: "file", href: "/issue" },
+      { title: "View issued", icon: "layers", href: "/credentials/issued" },
+      { title: "Batch issue", icon: "users", href: "/issue/batch" },
+      { title: "Private issue", icon: "lock", href: "/issue-hybrid" },
     ],
     [ROLES.HOLDER]: [
-      { title: "My Credentials", icon: "🎓", href: "/credentials", color: "#555879" },
-      { title: "Verify Credential", icon: "✅", href: "/", color: "#5D8A66" },
-      { title: "Share Profile", icon: "🔗", href: "/profile/share", color: "#C4A35A" },
-      { title: "Settings", icon: "⚙️", href: "/settings", color: "#98A1BC" },
+      { title: "My credentials", icon: "graduation", href: "/credentials" },
+      { title: "Verify credential", icon: "shieldCheck", href: "/verify" },
+      { title: "Share profile", icon: "share", href: "/profile/share" },
+      { title: "Settings", icon: "settings", href: "/settings" },
     ],
   };
 
   const recentActivity = [
-    { action: "Credential verified", time: "2 minutes ago", icon: "✅" },
-    { action: "Profile viewed", time: "1 hour ago", icon: "👁️" },
-    { action: "Logged in", time: "3 hours ago", icon: "🔐" },
+    { action: "Credential verified on-chain", time: "2 minutes ago", icon: "shieldCheck" },
+    { action: "Profile viewed by a verifier", time: "1 hour ago", icon: "eye" },
+    { action: "Session started", time: "3 hours ago", icon: "lock" },
   ];
 
   const actions = quickActions[user?.role] || quickActions[ROLES.HOLDER];
+  const roleLabel = user?.role === ROLES.INSTITUTION ? "Institution" : user?.role === ROLES.ADMIN ? "Administrator" : "Credential Holder";
 
   return (
     <>
       <Head>
-        <title>Dashboard - VeriChain</title>
-        <meta name="description" content="VeriChain Dashboard" />
+        <title>Dashboard — VeriChain</title>
+        <meta name="description" content="Your VeriChain control center" />
       </Head>
 
-      <div className="min-h-screen animated-bg">
-        <div className="floating-orbs">
-          <div className="orb orb-1"></div>
-          <div className="orb orb-2"></div>
-          <div className="orb orb-3"></div>
-        </div>
-
+      <div className="animated-bg min-h-screen">
         <Header />
 
-        <main className="relative z-10 max-w-7xl mx-auto px-4 py-8">
-          {/* Back Button */}
-          <div className="mb-4">
-            <BackButton fallbackPath="/login" label="Logout" />
-          </div>
-
-          {/* Welcome Section */}
-          <div className="glass-card p-6 rounded-lg mb-8 animate-fade-in-up">
-            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <main className="relative z-10 max-w-7xl mx-auto px-6 py-12 md:py-16">
+          {/* Welcome */}
+          <div className="animate-fade-in-up border-b border-ink/15 pb-12 mb-12">
+            <div className="flex flex-wrap items-end justify-between gap-8">
               <div>
-                <h1 className="text-2xl font-semibold mb-1" style={{ color: 'var(--text-primary)' }}>
-                  Welcome back! 👋
+                <span className="eyebrow mb-6">Control center / Overview</span>
+                <h1 className="display text-5xl md:text-6xl leading-none">
+                  Welcome back,<br /><span className="serif-italic">{user?.displayName || "friend"}.</span>
                 </h1>
-                <p style={{ color: 'var(--text-secondary)' }}>
-                  {user?.displayName} • <span className="capitalize">{user?.role}</span>
+                <p className="mt-6 text-sm" style={{ color: "var(--text-secondary)" }}>
+                  Here is the current state of your credentials and activity.
                 </p>
               </div>
-              <div className="flex items-center gap-3">
-                <div className="glass-card px-4 py-2 rounded-lg" style={{ background: 'var(--bg-elevated)' }}>
-                  <span className="text-xs" style={{ color: 'var(--text-tertiary)' }}>Wallet</span>
-                  <p className="font-mono text-sm" style={{ color: 'var(--text-primary)' }}>{user?.address?.slice(0, 10)}...</p>
+              <div className="flex flex-col items-start gap-4">
+                <div className="border border-ink/15 px-5 py-3 bg-card">
+                  <p className="text-[9px] uppercase tracking-[0.2em]" style={{ color: "var(--text-tertiary)" }}>Connected wallet</p>
+                  <p className="mono text-xs mt-1.5">{user?.address?.slice(0, 12)}...{user?.address?.slice(-6)}</p>
                 </div>
+                <span className="chip chip-emerald"><span className="w-1 h-1 bg-current rotate-45 animate-pulse-slow" /> Shardeum · Chain 8119</span>
               </div>
             </div>
           </div>
 
-          {/* Stats Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
-            <div className="glass-card p-5 rounded-lg animate-fade-in-up" style={{ animationDelay: "0.1s" }}>
-              <div className="flex items-center justify-between mb-3">
-                <div 
-                  className="w-10 h-10 rounded-lg flex items-center justify-center text-xl"
-                  style={{ background: 'rgba(85, 88, 121, 0.1)', border: '1px solid rgba(85, 88, 121, 0.25)' }}
-                >
-                  🎓
-                </div>
-                <span className="text-xs font-medium" style={{ color: 'var(--success)' }}>+12%</span>
+          {/* Stats */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 border-t border-ink/15 border-l border-ink/15 mb-16">
+            {[
+              { label: "Total credentials", value: stats.credentials, hint: "In your archive" },
+              { label: hasRole(ROLES.INSTITUTION) ? "Issued by you" : "Received", value: stats.issued, hint: "Lifetime" },
+              { label: "Active credentials", value: stats.verified, hint: "Not revoked" },
+              { label: "Network", value: "8119", hint: "Shardeum testnet" },
+            ].map((stat, index) => (
+              <div key={stat.label} className="p-6 md:p-7 border-r border-b border-ink/15 animate-fade-in-up" style={{ animationDelay: `${index * 80}ms` }}>
+                <p className="text-[9px] uppercase tracking-[0.2em]" style={{ color: "var(--text-tertiary)" }}>{stat.label}</p>
+                <p className="display text-5xl md:text-6xl mt-5">{stat.value}</p>
+                <p className="text-[11px] mt-2 text-brass-dark">{stat.hint}</p>
               </div>
-              <p className="text-sm" style={{ color: 'var(--text-tertiary)' }}>Total Credentials</p>
-              <p className="text-2xl font-semibold" style={{ color: 'var(--text-primary)' }}>{stats.credentials}</p>
-            </div>
-
-            <div className="glass-card p-5 rounded-lg animate-fade-in-up" style={{ animationDelay: "0.2s" }}>
-              <div className="flex items-center justify-between mb-3">
-                <div 
-                  className="w-10 h-10 rounded-lg flex items-center justify-center text-xl"
-                  style={{ background: 'rgba(196, 163, 90, 0.1)', border: '1px solid rgba(196, 163, 90, 0.25)' }}
-                >
-                  📜
-                </div>
-                <span className="text-xs font-medium" style={{ color: 'var(--success)' }}>+5%</span>
-              </div>
-              <p className="text-sm" style={{ color: 'var(--text-tertiary)' }}>
-                {hasRole(ROLES.INSTITUTION) ? "Issued" : "Received"}
-              </p>
-              <p className="text-2xl font-semibold" style={{ color: 'var(--text-primary)' }}>{stats.issued}</p>
-            </div>
-
-            <div className="glass-card p-5 rounded-lg animate-fade-in-up" style={{ animationDelay: "0.3s" }}>
-              <div className="flex items-center justify-between mb-3">
-                <div 
-                  className="w-10 h-10 rounded-lg flex items-center justify-center text-xl"
-                  style={{ background: 'rgba(93, 138, 102, 0.1)', border: '1px solid rgba(93, 138, 102, 0.25)' }}
-                >
-                  ✅
-                </div>
-                <span className="text-xs font-medium" style={{ color: 'var(--success)' }}>+25%</span>
-              </div>
-              <p className="text-sm" style={{ color: 'var(--text-tertiary)' }}>Verifications</p>
-              <p className="text-2xl font-semibold" style={{ color: 'var(--text-primary)' }}>{stats.verified}</p>
-            </div>
+            ))}
           </div>
 
-          {/* Quick Actions */}
-          <div className="mb-8">
-            <h2 className="text-lg font-semibold mb-4" style={{ color: 'var(--text-primary)' }}>Quick Actions</h2>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-              {actions.map((action, idx) => (
-                <Link
-                  key={action.title}
-                  href={action.href}
-                  className="glass-card p-5 rounded-lg text-center transition-normal animate-fade-in-up group"
-                  style={{ animationDelay: `${0.1 * idx}s` }}
-                >
-                  <div 
-                    className="w-12 h-12 mx-auto rounded-lg flex items-center justify-center text-xl mb-3 transition-normal group-hover:scale-105"
-                    style={{ background: `${action.color}15`, border: `1px solid ${action.color}30` }}
-                  >
-                    {action.icon}
+          {/* Quick actions */}
+          <div className="mb-16">
+            <div className="flex items-baseline justify-between mb-8">
+              <h2 className="display text-3xl">Quick actions</h2>
+              <span className="text-[10px] uppercase tracking-[0.2em]" style={{ color: "var(--text-tertiary)" }}>Everything one click away</span>
+            </div>
+            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-px bg-ink/10 border border-ink/10">
+              {actions.map((action, index) => (
+                <Link key={action.title} href={action.href} className="group bg-card p-7 transition-normal hover:bg-paper-2 animate-fade-in-up" style={{ animationDelay: `${index * 70}ms` }}>
+                  <div className="flex items-start justify-between mb-10">
+                    <Icon name={action.icon} size={21} className="text-brass-dark" />
+                    <Icon name="arrowUpRight" size={16} className="opacity-0 -translate-x-1 translate-y-1 group-hover:opacity-100 group-hover:translate-x-0 group-hover:translate-y-0 transition-normal" />
                   </div>
-                  <p className="font-medium text-sm" style={{ color: 'var(--text-primary)' }}>{action.title}</p>
+                  <p className="serif text-xl leading-tight">{action.title}</p>
+                  <p className="text-[10px] uppercase tracking-[0.16em] mt-2" style={{ color: "var(--text-tertiary)" }}>Open</p>
                 </Link>
               ))}
             </div>
           </div>
 
-          {/* Recent Activity & Profile */}
-          <div className="grid md:grid-cols-2 gap-4">
-            {/* Recent Activity */}
-            <div className="glass-card p-5 rounded-lg animate-fade-in-up" style={{ animationDelay: "0.4s" }}>
-              <h2 className="text-lg font-semibold mb-4" style={{ color: 'var(--text-primary)' }}>Recent Activity</h2>
-              <div className="space-y-3">
-                {recentActivity.map((activity, idx) => (
-                  <div key={idx} className="flex items-center gap-3 p-3 rounded-lg transition-normal" style={{ background: 'var(--bg-elevated)' }}>
-                    <div className="w-9 h-9 rounded-lg flex items-center justify-center text-lg" style={{ background: 'var(--accent-subtle)' }}>
-                      {activity.icon}
-                    </div>
-                    <div className="flex-1">
-                      <p className="font-medium text-sm" style={{ color: 'var(--text-primary)' }}>{activity.action}</p>
-                      <p className="text-xs" style={{ color: 'var(--text-tertiary)' }}>{activity.time}</p>
-                    </div>
+          {/* Activity + profile */}
+          <div className="grid lg:grid-cols-2 gap-12">
+            <div className="animate-fade-in-up">
+              <div className="flex items-baseline justify-between border-b border-ink/15 pb-5 mb-2">
+                <h2 className="display text-3xl">Recent activity</h2>
+                <span className="text-[10px] uppercase tracking-[0.2em] text-brass-dark">Live</span>
+              </div>
+              {recentActivity.map((activity, index) => (
+                <div key={index} className="flex items-center gap-5 py-5 border-b border-ink/10 group">
+                  <span className="w-10 h-10 flex items-center justify-center border border-ink/15 text-brass-dark group-hover:border-brass/60 transition-normal">
+                    <Icon name={activity.icon} size={17} />
+                  </span>
+                  <div className="flex-1">
+                    <p className="serif text-lg leading-none">{activity.action}</p>
+                    <p className="text-[11px] mt-2" style={{ color: "var(--text-tertiary)" }}>{activity.time}</p>
+                  </div>
+                  <Icon name="chevronRight" size={16} style={{ color: "var(--text-tertiary)" }} />
+                </div>
+              ))}
+              <Link href="/credentials" className="inline-flex items-center gap-2 mt-7 text-xs uppercase tracking-[0.14em] border-b border-brass pb-1 text-brass-dark hover:text-ink transition-normal">
+                View all activity <Icon name="arrowRight" size={14} />
+              </Link>
+            </div>
+
+            <div className="animate-fade-in-up" style={{ animationDelay: "0.1s" }}>
+              <h2 className="display text-3xl border-b border-ink/15 pb-5 mb-8">Your profile</h2>
+              <div className="flex items-center gap-5 mb-9">
+                <span className="w-16 h-16 flex items-center justify-center bg-ink text-white text-2xl serif">V</span>
+                <div>
+                  <p className="serif text-3xl leading-none">{user?.displayName}</p>
+                  <p className="text-[10px] uppercase tracking-[0.18em] mt-3" style={{ color: "var(--text-tertiary)" }}>{roleLabel}</p>
+                </div>
+              </div>
+              <div className="space-y-0 border-t border-ink/15">
+                {[
+                  { label: "Wallet", value: `${user?.address?.slice(0, 8)}...${user?.address?.slice(-6)}` },
+                  { label: "Role", value: roleLabel },
+                  { label: "Status", value: "Active" },
+                ].map((row) => (
+                  <div key={row.label} className="flex items-center justify-between py-4 border-b border-ink/10">
+                    <span className="text-[10px] uppercase tracking-[0.16em]" style={{ color: "var(--text-tertiary)" }}>{row.label}</span>
+                    <span className="text-xs">{row.value}</span>
                   </div>
                 ))}
               </div>
-              <button className="w-full mt-4 py-2 text-sm font-medium transition-normal" style={{ color: 'var(--primary)' }}>
-                View All Activity →
-              </button>
-            </div>
-
-            {/* Profile Card */}
-            <div className="glass-card p-5 rounded-lg animate-fade-in-up" style={{ animationDelay: "0.5s" }}>
-              <h2 className="text-lg font-semibold mb-4" style={{ color: 'var(--text-primary)' }}>Your Profile</h2>
-              <div className="flex items-center gap-4 mb-5">
-                <div 
-                  className="w-14 h-14 rounded-lg flex items-center justify-center text-2xl"
-                  style={{ background: 'rgba(85, 88, 121, 0.1)', border: '1px solid rgba(85, 88, 121, 0.25)' }}
-                >
-                  {user?.role === ROLES.INSTITUTION ? "🏛️" : "🎓"}
-                </div>
-                <div>
-                  <p className="font-semibold" style={{ color: 'var(--text-primary)' }}>{user?.displayName}</p>
-                  <p className="text-sm capitalize" style={{ color: 'var(--text-secondary)' }}>{user?.role}</p>
-                </div>
-              </div>
-              
-              <div className="space-y-2 mb-5">
-                <div className="flex justify-between py-2" style={{ borderBottom: '1px solid var(--acrylic-border)' }}>
-                  <span className="text-sm" style={{ color: 'var(--text-tertiary)' }}>Wallet</span>
-                  <span className="font-mono text-sm" style={{ color: 'var(--text-primary)' }}>
-                    {user?.address?.slice(0, 8)}...{user?.address?.slice(-6)}
-                  </span>
-                </div>
-                <div className="flex justify-between py-2" style={{ borderBottom: '1px solid var(--acrylic-border)' }}>
-                  <span className="text-sm" style={{ color: 'var(--text-tertiary)' }}>Status</span>
-                  <span className="text-sm flex items-center gap-2" style={{ color: 'var(--success)' }}>
-                    <div className="w-2 h-2 rounded-full" style={{ background: 'var(--success)' }}></div>
-                    Active
-                  </span>
-                </div>
-                <div className="flex justify-between py-2">
-                  <span className="text-sm" style={{ color: 'var(--text-tertiary)' }}>Member Since</span>
-                  <span className="text-sm" style={{ color: 'var(--text-primary)' }}>January 2026</span>
-                </div>
-              </div>
-
-              <div className="flex gap-3">
-                <Link
-                  href="/profile"
-                  className="flex-1 btn-secondary py-2 rounded-lg text-center font-medium text-sm"
-                >
-                  Edit Profile
-                </Link>
-                <button
-                  onClick={logout}
-                  className="px-4 py-2 rounded-lg transition-normal font-medium text-sm"
-                  style={{ background: 'var(--error-subtle)', color: 'var(--error)' }}
-                >
-                  Logout
-                </button>
+              <div className="flex flex-wrap gap-3 mt-8">
+                <Link href="/profile" className="btn-secondary !py-2.5 !px-5 !text-xs"><Icon name="user" size={14} /> Edit profile</Link>
+                <button onClick={logout} className="btn-outline !py-2.5 !px-5 !text-xs" style={{ color: "var(--error)", borderColor: "rgba(163,78,72,.4)" }}><Icon name="logout" size={14} /> Logout</button>
               </div>
             </div>
           </div>

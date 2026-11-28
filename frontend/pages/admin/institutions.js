@@ -31,7 +31,7 @@ const AUTH_ABI = [
 
 export default function ManageInstitutionsPage() {
   const router = useRouter();
-  const { user, isAuthenticated, loading, hasRole } = useAuth();
+  const { user, isAuthenticated, loading, hasRole, refreshUserRole, isDemoUser } = useAuth();
   const [institutions, setInstitutions] = useState([]);
   const [newAddress, setNewAddress] = useState("");
   const [newName, setNewName] = useState("");
@@ -47,8 +47,13 @@ export default function ManageInstitutionsPage() {
     }
   }, [loading, isAuthenticated, hasRole, router]);
 
-  // Connect wallet on mount
+  // Connect wallet on mount. Demo sessions never touch MetaMask.
   useEffect(() => {
+    if (loading || !isAuthenticated || !hasRole(ROLES.ADMIN)) return;
+    if (isDemoUser) {
+      setWallet({ address: user?.address, signer: null, isDemo: true });
+      return;
+    }
     const initWallet = async () => {
       try {
         const walletData = await connectWallet();
@@ -60,11 +65,8 @@ export default function ManageInstitutionsPage() {
         console.error("Wallet connection error:", err);
       }
     };
-    
-    if (isAuthenticated) {
-      initWallet();
-    }
-  }, [isAuthenticated]);
+    initWallet();
+  }, [loading, isAuthenticated, hasRole, isDemoUser, user?.address]);
 
   // Load saved institutions from localStorage (for display names)
   useEffect(() => {
@@ -82,6 +84,20 @@ export default function ManageInstitutionsPage() {
   const saveInstitutions = (insts) => {
     setInstitutions(insts);
     localStorage.setItem("verichain_institutions", JSON.stringify(insts));
+  };
+
+  // Re-derive admin authority from chain state before any privileged write.
+  const ensureAdmin = async () => {
+    const fresh = await refreshUserRole();
+    if (!fresh || !hasRole(ROLES.ADMIN)) {
+      setError("Admin access could not be verified on-chain.");
+      return false;
+    }
+    if (!wallet || wallet.address.toLowerCase() !== fresh.address.toLowerCase()) {
+      setError("Connected wallet does not match the authenticated wallet.");
+      return false;
+    }
+    return true;
   };
 
   const handleAuthorize = async (e) => {
@@ -104,12 +120,27 @@ export default function ManageInstitutionsPage() {
       return;
     }
 
+    if (!(await ensureAdmin())) return;
+
     isProcessingRef.current = true;
     setActionLoading(true);
     setError("");
     setSuccess("");
 
     try {
+      if (wallet.isDemo) {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        saveInstitutions([...institutions, {
+          address: newAddress, name: newName, issuedCount: 0,
+          status: "active", addedAt: new Date().toISOString().split("T")[0],
+          txHash: "DEMO",
+        }]);
+        setNewAddress("");
+        setNewName("");
+        setSuccess(`Demo: ${newName} authorized locally (no on-chain transaction).`);
+        return;
+      }
+
       // Create contract instance with signer
       const contract = new ethers.Contract(CONTRACT_ADDRESS, AUTH_ABI, wallet.signer);
       
@@ -157,12 +188,22 @@ export default function ManageInstitutionsPage() {
       return;
     }
 
+    if (!(await ensureAdmin())) return;
+
     isProcessingRef.current = true;
     setActionLoading(true);
     setError("");
     setSuccess("");
 
     try {
+      if (wallet.isDemo) {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        saveInstitutions(institutions.map((inst) =>
+          inst.address.toLowerCase() === address.toLowerCase() ? { ...inst, status: "revoked" } : inst
+        ));
+        setSuccess("Demo: institution authorization revoked locally.");
+        return;
+      }
       const contract = new ethers.Contract(CONTRACT_ADDRESS, AUTH_ABI, wallet.signer);
       
       setSuccess("Revoking institution authorization...");
@@ -200,12 +241,22 @@ export default function ManageInstitutionsPage() {
       return;
     }
 
+    if (!(await ensureAdmin())) return;
+
     isProcessingRef.current = true;
     setActionLoading(true);
     setError("");
     setSuccess("");
 
     try {
+      if (wallet.isDemo) {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        saveInstitutions(institutions.map((inst) =>
+          inst.address.toLowerCase() === address.toLowerCase() ? { ...inst, status: "active" } : inst
+        ));
+        setSuccess("Demo: institution reauthorized locally.");
+        return;
+      }
       const contract = new ethers.Contract(CONTRACT_ADDRESS, AUTH_ABI, wallet.signer);
       
       setSuccess("Reauthorizing institution...");
@@ -235,7 +286,7 @@ export default function ManageInstitutionsPage() {
     }
   };
 
-  if (loading || !isAuthenticated) {
+  if (loading || !isAuthenticated || !hasRole(ROLES.ADMIN)) {
     return (
       <div className="min-h-screen flex items-center justify-center animated-bg">
         <div className="glass-card p-8 rounded-lg">

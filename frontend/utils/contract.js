@@ -5,6 +5,17 @@
 
 import { ethers } from "ethers";
 
+/** fetch with a hard timeout so a dead endpoint can never hang the UI. */
+async function fetchWithTimeout(url, options = {}, timeoutMs = 12000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // Contract ABI - only the functions we need
 export const VERICHAIN_ABI = [
   // Read functions
@@ -83,7 +94,7 @@ export const NETWORKS = {
 
 // Default contract address (update after deployment)
 export const CONTRACT_ADDRESS = process.env.NEXT_PUBLIC_CONTRACT_ADDRESS || "";
-export const CHAIN_ID = parseInt(process.env.NEXT_PUBLIC_CHAIN_ID || "8118"); // Default to Shardeum Mainnet
+export const CHAIN_ID = parseInt(process.env.NEXT_PUBLIC_CHAIN_ID || "8119"); // Shardeum Testnet (Mezame)
 
 // API URL - use relative paths for Vercel compatibility, or full URL for local backend
 export const API_BASE_URL = typeof window !== "undefined" 
@@ -97,7 +108,7 @@ export const BACKEND_URL = API_BASE_URL;
  * Get the current network configuration
  */
 export function getNetworkConfig(chainId = CHAIN_ID) {
-  return NETWORKS[chainId] || NETWORKS[80002];
+  return NETWORKS[chainId] || NETWORKS[CHAIN_ID] || NETWORKS[8119];
 }
 
 /**
@@ -220,8 +231,18 @@ export async function switchNetwork(targetChainId = CHAIN_ID) {
  * Get a read-only contract instance
  */
 export function getReadOnlyContract(contractAddress = CONTRACT_ADDRESS, chainId = CHAIN_ID) {
+  if (!contractAddress || !ethers.isAddress(contractAddress)) {
+    throw new Error("Contract address is missing or invalid (check NEXT_PUBLIC_CONTRACT_ADDRESS)");
+  }
+  if (!NETWORKS[chainId]) {
+    throw new Error(`Unsupported chain ID: ${chainId}`);
+  }
   const network = getNetworkConfig(chainId);
-  const provider = new ethers.JsonRpcProvider(network.rpcUrl);
+  const provider = new ethers.JsonRpcProvider(network.rpcUrl, chainId, {
+    // Fail fast on an unresponsive RPC instead of hanging the UI forever.
+    staticNetwork: true,
+    batchMaxCount: 1,
+  });
   return new ethers.Contract(contractAddress, VERICHAIN_ABI, provider);
 }
 
@@ -268,9 +289,8 @@ export async function verifyCredential(tokenId, contractAddress = CONTRACT_ADDRE
   const cached = getCached(cacheKey);
   if (cached) return cached;
   
-  const contract = getReadOnlyContract(contractAddress, chainId);
-  
   try {
+    const contract = getReadOnlyContract(contractAddress, chainId);
     // Execute all read calls in parallel for faster response
     const [verifyResult, tokenURI, isRevoked] = await Promise.all([
       contract.verifyCredential(tokenId),
@@ -310,13 +330,19 @@ export async function verifyCredential(tokenId, contractAddress = CONTRACT_ADDRE
  * Get all credentials for a wallet address (optimized with parallel fetching)
  */
 export async function getCredentialsByWallet(walletAddress, contractAddress = CONTRACT_ADDRESS, chainId = CHAIN_ID) {
+  // Demo identities are not Ethereum addresses; never send them to an RPC.
+  if (typeof walletAddress === "string" && walletAddress.startsWith("0xDEMO")) {
+    return { success: true, wallet: walletAddress, credentials: [], count: 0, isDemo: true };
+  }
+  if (!ethers.isAddress(walletAddress)) {
+    return { success: false, error: "Invalid wallet address" };
+  }
   const cacheKey = `wallet_${walletAddress}_${contractAddress}_${chainId}`;
   const cached = getCached(cacheKey);
   if (cached) return cached;
   
-  const contract = getReadOnlyContract(contractAddress, chainId);
-  
   try {
+    const contract = getReadOnlyContract(contractAddress, chainId);
     const tokenIds = await contract.getCredentialsByHolder(walletAddress);
     
     // Fetch all credentials in parallel instead of sequentially
@@ -345,6 +371,35 @@ export async function getCredentialsByWallet(walletAddress, contractAddress = CO
 }
 
 /**
+ * Get credentials issued by an address. V1 (deployed) exposes this only via
+ * the indexed CredentialIssued event; V2 also has a direct view function.
+ */
+export async function getCredentialsByIssuer(issuerAddress, contractAddress = CONTRACT_ADDRESS, chainId = CHAIN_ID) {
+  if (!ethers.isAddress(issuerAddress)) {
+    return { success: false, error: "Invalid issuer address" };
+  }
+  try {
+    const contract = getReadOnlyContract(contractAddress, chainId);
+    let tokenIds;
+    try {
+      tokenIds = await contract.getCredentialsByIssuer(issuerAddress); // V2
+    } catch {
+      const events = await contract.queryFilter(
+        contract.filters.CredentialIssued(null, null, issuerAddress), 0, "latest"
+      );
+      tokenIds = [...new Set(events.map((event) => Number(event.args[0])))];
+    }
+    const results = await Promise.all(
+      tokenIds.map((id) => verifyCredential(id, contractAddress, chainId))
+    );
+    const credentials = results.filter((result) => result.success);
+    return { success: true, credentials, count: credentials.length };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+}
+
+/**
  * Batch verify multiple credentials at once (for lists)
  */
 export async function batchVerifyCredentials(tokenIds, contractAddress = CONTRACT_ADDRESS, chainId = CHAIN_ID) {
@@ -356,9 +411,11 @@ export async function batchVerifyCredentials(tokenIds, contractAddress = CONTRAC
  * Check if an address is an authorized institution
  */
 export async function checkInstitutionStatus(address, contractAddress = CONTRACT_ADDRESS, chainId = CHAIN_ID) {
-  const contract = getReadOnlyContract(contractAddress, chainId);
-  
+  if (!ethers.isAddress(address)) {
+    return { success: false, error: "Invalid wallet address" };
+  }
   try {
+    const contract = getReadOnlyContract(contractAddress, chainId);
     const isAuthorized = await contract.isAuthorizedInstitution(address);
     const owner = await contract.owner();
     const isOwner = owner.toLowerCase() === address.toLowerCase();
@@ -418,7 +475,10 @@ export async function revokeCredential(signer, tokenId, contractAddress = CONTRA
   try {
     const tx = await contract.revokeCredential(tokenId);
     const receipt = await tx.wait();
-    
+
+    // A revoked credential must never be served from the verification cache.
+    clearCredentialCache();
+
     return {
       success: true,
       transactionHash: receipt.hash,
@@ -436,11 +496,25 @@ export async function revokeCredential(signer, tokenId, contractAddress = CONTRA
  * Fetch metadata from IPFS via API route
  */
 export async function fetchMetadata(tokenURI) {
+  // Inline JSON metadata (used by hybrid issuance) must be decoded locally,
+  // never sent to an IPFS gateway.
+  if (typeof tokenURI === "string" && tokenURI.startsWith("data:application/json")) {
+    try {
+      const [header, payload] = tokenURI.split(",");
+      const decoded = header.endsWith(";base64")
+        ? new TextDecoder().decode(Uint8Array.from(atob(payload), (c) => c.charCodeAt(0)))
+        : decodeURIComponent(payload);
+      return { success: true, metadata: JSON.parse(decoded) };
+    } catch (error) {
+      return { success: false, error: error.message };
+    }
+  }
+
   try {
     // Extract CID from ipfs:// URI
     const cid = tokenURI.replace("ipfs://", "");
     
-    const response = await fetch(`${API_BASE_URL}/api/ipfs/${cid}`);
+    const response = await fetchWithTimeout(`${API_BASE_URL}/api/ipfs/${cid}`);
     const data = await response.json();
     
     if (data.success) {
@@ -452,7 +526,7 @@ export async function fetchMetadata(tokenURI) {
     // Fallback to direct IPFS gateway
     try {
       const cid = tokenURI.replace("ipfs://", "");
-      const response = await fetch(`https://gateway.pinata.cloud/ipfs/${cid}`);
+      const response = await fetchWithTimeout(`https://gateway.pinata.cloud/ipfs/${cid}`);
       const metadata = await response.json();
       return { success: true, metadata };
     } catch (fallbackError) {
@@ -464,16 +538,34 @@ export async function fetchMetadata(tokenURI) {
 /**
  * Upload metadata to IPFS via API route
  */
-export async function uploadMetadata(metadata) {
+export async function uploadMetadata(metadata, signer = null) {
   try {
-    const response = await fetch(`${API_BASE_URL}/api/ipfs/metadata`, {
+    let body = metadata;
+
+    // The upload endpoint requires a short-lived, single-use signature from
+    // the institution. Obtain it automatically when a signer is available.
+    let signerToUse = signer;
+    if (!signerToUse && typeof window !== "undefined" && window.ethereum) {
+      signerToUse = await new ethers.BrowserProvider(window.ethereum).getSigner();
+    }
+    if (signerToUse) {
+      const address = await signerToUse.getAddress();
+      const challengeRes = await fetchWithTimeout(
+        `${API_BASE_URL}/api/auth/nonce?address=${encodeURIComponent(address)}&purpose=ipfs-upload`
+      );
+      const challenge = await challengeRes.json();
+      if (!challenge.success) throw new Error(challenge.error || "Failed to obtain upload nonce");
+      const signature = await signerToUse.signMessage(challenge.message);
+      body = { ...metadata, authToken: challenge.authToken, message: challenge.message, signature };
+    }
+
+    const response = await fetchWithTimeout(`${API_BASE_URL}/api/ipfs/metadata`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(metadata),
+      body: JSON.stringify(body),
     });
-    
-    const data = await response.json();
-    return data;
+
+    return await response.json();
   } catch (error) {
     return { success: false, error: error.message };
   }
@@ -484,7 +576,7 @@ export async function uploadMetadata(metadata) {
  */
 export async function generateQRCode(tokenId, contractAddress = CONTRACT_ADDRESS, chainId = CHAIN_ID) {
   try {
-    const response = await fetch(`${API_BASE_URL}/api/qr/generate`, {
+    const response = await fetchWithTimeout(`${API_BASE_URL}/api/qr/generate`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ tokenId, contractAddress, chainId }),

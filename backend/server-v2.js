@@ -11,6 +11,7 @@ const multer = require("multer");
 const QRCode = require("qrcode");
 const { ethers } = require("ethers");
 const crypto = require("crypto");
+const { createNonce, verifySignedRequest } = require("./serverAuth");
 
 // ============ Configuration ============
 
@@ -169,8 +170,14 @@ app.use(helmet({
 // CORS configuration
 app.use(cors({
   origin: (origin, callback) => {
-    // Allow requests with no origin (like mobile apps or curl requests)
-    if (!origin) return callback(null, true);
+    // In production, reject origin-less browser requests. Allow them only
+    // for local development / explicit opt-in (server-to-server clients).
+    if (!origin) {
+      if (process.env.NODE_ENV === "production" && process.env.ALLOW_NO_ORIGIN !== "true") {
+        return callback(new Error("Origin required"));
+      }
+      return callback(null, true);
+    }
     
     if (CONFIG.corsOrigins.includes(origin) || CONFIG.corsOrigins.includes("*")) {
       return callback(null, true);
@@ -319,6 +326,13 @@ app.post("/api/ipfs/metadata", async (req, res) => {
       additionalData,
     } = req.body;
 
+    if (process.env.ALLOW_UNAUTHENTICATED_IPFS_UPLOAD !== "true" || req.body.authToken) {
+      const auth = verifySignedRequest(req.body, "ipfs-upload", "institutionWallet");
+      if (!auth.ok) {
+        return res.status(401).json({ success: false, error: auth.error, requestId: req.requestId });
+      }
+    }
+
     // Create metadata
     const metadata = createCredentialMetadata({
       name: name.trim(),
@@ -361,8 +375,15 @@ app.post("/api/ipfs/metadata", async (req, res) => {
         requestId: req.requestId,
       });
     } else {
-      // Local fallback
-      const localHash = `QmLocal${Date.now()}${crypto.randomBytes(8).toString("hex")}`;
+      // Local development fallback: content-bound, never fabricated in production.
+      if (process.env.NODE_ENV === "production" && process.env.ALLOW_LOCAL_IPFS_FALLBACK === "false") {
+        return res.status(503).json({
+          success: false,
+          error: `IPFS upload unavailable: ${result.error || "Pinata not configured"}`,
+          requestId: req.requestId,
+        });
+      }
+      const localHash = `QmLocal${crypto.createHash("sha256").update(JSON.stringify(metadata)).digest("hex").slice(0, 32)}`;
       localMetadataStore.set(localHash, { metadata, createdAt: new Date().toISOString() });
       
       logger.info(`Metadata stored locally: ${localHash}`);
@@ -597,12 +618,18 @@ app.post("/api/signature/verify", (req, res) => {
       });
     }
 
-    logger.info(`Signature verified for ${validation.signer}`);
-    
+    const auth = verifySignedRequest(req.body, "authenticate", "expectedSigner");
+    if (!auth.ok) {
+      return res.status(401).json({
+        success: false, verified: false, error: auth.error, requestId: req.requestId,
+      });
+    }
+
+    logger.info(`Signature verified for ${auth.claims.address}`);
     res.json({
       success: true,
       verified: true,
-      signer: validation.signer,
+      signer: auth.claims.address,
       requestId: req.requestId,
     });
   } catch (error) {
@@ -640,29 +667,25 @@ app.get("/api/signature/challenge", (req, res) => {
     });
   }
 
-  const nonce = crypto.randomBytes(16).toString("hex");
-  const timestamp = Date.now();
-  const actionText = action || "authenticate";
-
-  const message = [
-    "VeriChain Authentication",
-    "",
-    `Action: ${actionText}`,
-    `Address: ${address}`,
-    `Nonce: ${nonce}`,
-    `Timestamp: ${timestamp}`,
-    "",
-    "Sign this message to verify your identity.",
-  ].join("\n");
-
-  res.json({
-    success: true,
-    message,
-    nonce,
-    timestamp,
-    expiresAt: timestamp + 300000, // 5 minutes
-    requestId: req.requestId,
-  });
+  res.set("Cache-Control", "no-store");
+  try {
+    const challenge = createNonce({
+      address,
+      purpose: typeof action === "string" && action ? action : "authenticate",
+    });
+    res.json({
+      success: true,
+      message: challenge.message,
+      nonce: challenge.message,
+      authToken: challenge.token,
+      nonceId: challenge.nonceId,
+      timestamp: challenge.issuedAt,
+      expiresAt: challenge.expiresAt,
+      requestId: req.requestId,
+    });
+  } catch (err) {
+    res.status(503).json({ success: false, error: err.message, requestId: req.requestId });
+  }
 });
 
 // ============ Validation Endpoints ============

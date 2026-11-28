@@ -1,12 +1,13 @@
 /**
- * VeriChain Header Component
- * Glassmorphism navigation header with auth integration
+ * VeriChain Header — editorial paper navigation.
  */
 
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/router";
 import { useAuth, ROLES } from "../context/AuthContext";
+import Brand from "./Brand";
+import Icon from "./Icon";
 
 export default function Header() {
   const router = useRouter();
@@ -16,241 +17,117 @@ export default function Header() {
 
   const isActive = (path) => router.pathname === path;
 
-  // Role-based navigation links
   const getNavLinks = () => {
-    if (!isAuthenticated) {
-      return [
-        { href: "/login", label: "Login", icon: "🔐" },
-      ];
-    }
-
-    // Admin navigation
+    if (!isAuthenticated) return [{ href: "/login", label: "Sign in", icon: "lock" }];
     if (hasRole(ROLES.ADMIN)) {
       return [
-        { href: "/dashboard", label: "Dashboard", icon: "📊" },
-        { href: "/issue", label: "Issue", icon: "📜" },
-        { href: "/verify", label: "Verify", icon: "✅" },
-        { href: "/admin/institutions", label: "Institutions", icon: "🏛️" },
-        { href: "/admin/analytics", label: "Analytics", icon: "📈" },
+        { href: "/dashboard", label: "Overview", icon: "chart" },
+        { href: "/issue", label: "Issue", icon: "file" },
+        { href: "/verify", label: "Verify", icon: "shieldCheck" },
+        { href: "/admin/institutions", label: "Institutions", icon: "building" },
+        { href: "/admin/analytics", label: "Analytics", icon: "bolt" },
       ];
     }
-
-    // Institution navigation
     if (hasRole(ROLES.INSTITUTION)) {
       return [
-        { href: "/dashboard", label: "Dashboard", icon: "📊" },
-        { href: "/issue", label: "Issue Credential", icon: "📜" },
-        { href: "/issue-hybrid", label: "Issue Hybrid (Inco FHE)", icon: "🔐" },
-        { href: "/credentials/issued", label: "Issued", icon: "📋" },
-        { href: "/verify", label: "Verify", icon: "✅" },
+        { href: "/dashboard", label: "Overview", icon: "chart" },
+        { href: "/issue", label: "Issue", icon: "file" },
+        { href: "/issue-hybrid", label: "Private issue", icon: "lock" },
+        { href: "/credentials/issued", label: "Issued", icon: "layers" },
+        { href: "/verify", label: "Verify", icon: "shieldCheck" },
       ];
     }
-
-    // Holder navigation (default)
     return [
-      { href: "/dashboard", label: "Dashboard", icon: "📊" },
-      { href: "/holder", label: "My Credentials", icon: "🎓" },
-      { href: "/verify", label: "Verify", icon: "✅" },
+      { href: "/dashboard", label: "Overview", icon: "chart" },
+      { href: "/holder", label: "My credentials", icon: "graduation" },
+      { href: "/verify", label: "Verify", icon: "shieldCheck" },
     ];
   };
 
   const navLinks = getNavLinks();
+  const roleIcon = user?.role === ROLES.INSTITUTION ? "building" : user?.role === ROLES.ADMIN ? "settings" : "graduation";
 
   return (
-    <header className="glass-card sticky top-0 z-50" style={{ borderBottom: '1px solid var(--acrylic-border)' }}>
-      <div className="max-w-7xl mx-auto px-4">
-        <div className="flex items-center justify-between h-14">
-          {/* Logo */}
-          <Link href="/" className="flex items-center gap-3 group">
-            <div 
-              className="w-9 h-9 rounded-lg flex items-center justify-center transition-normal"
-              style={{ background: 'var(--primary)' }}
-            >
-              <svg
-                className="w-5 h-5 text-white"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"
-                />
-              </svg>
-            </div>
-            <span className="font-semibold text-lg" style={{ color: 'var(--text-primary)' }}>VeriChain</span>
-            <span 
-              className="hidden sm:inline-flex items-center px-2 py-0.5 rounded text-xs font-medium"
-              style={{ 
-                background: 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)', 
-                color: 'white',
-                boxShadow: '0 1px 2px rgba(79, 70, 229, 0.3)'
-              }}
-            >
-              ⚡ Shardeum
-            </span>
-            {/* Demo Mode Badge */}
-            {isDemoUser && (
-              <span 
-                className="hidden sm:inline-flex items-center px-2 py-0.5 rounded text-xs font-medium animate-pulse"
-                style={{ 
-                  background: 'linear-gradient(135deg, #c4a35a 0%, #ffc857 100%)', 
-                  color: '#1a1a2e',
-                  boxShadow: '0 1px 2px rgba(196, 163, 90, 0.3)'
-                }}
-              >
-                🎭 DEMO
-              </span>
-            )}
-          </Link>
+    <header
+      className="sticky top-0 z-50"
+      style={{ background: "rgba(245,242,236,.92)", backdropFilter: "blur(14px)", WebkitBackdropFilter: "blur(14px)", borderBottom: "1px solid var(--border)" }}
+    >
+      <div className="max-w-7xl mx-auto px-5">
+        <div className="flex items-center justify-between h-[70px]">
+          <div className="flex items-center gap-4">
+            <Brand size="sm" />
+            {isDemoUser && <span className="hidden sm:inline-flex text-[9px] uppercase tracking-[0.18em] border border-brass/50 px-2 py-1 text-brass-dark">Demo</span>}
+          </div>
 
-          {/* Desktop Navigation */}
-          <nav className="hidden md:flex items-center gap-1">
+          <nav className="hidden lg:flex items-center gap-3">
             {navLinks.map((link) => (
-              <Link
-                key={link.href}
-                href={link.href}
-                className={`nav-link flex items-center gap-2 text-sm ${
-                  isActive(link.href) ? "active" : ""
-                }`}
-              >
-                <span>{link.icon}</span>
-                <span>{link.label}</span>
+              <Link key={link.href} href={link.href} className={`nav-link ${isActive(link.href) ? "active" : ""}`}>
+                {link.label}
               </Link>
             ))}
           </nav>
 
-          {/* Auth Section */}
           <div className="flex items-center gap-3">
             {isAuthenticated ? (
               <div className="relative">
                 <button
                   onClick={() => setProfileMenuOpen(!profileMenuOpen)}
-                  className="flex items-center gap-3 glass-card px-3 py-1.5 rounded-lg transition-normal"
-                  style={{ background: 'var(--bg-elevated)' }}
+                  className="flex items-center gap-3 px-3 py-2 border border-ink/15 transition-normal hover:border-brass/60"
                 >
-                  <div 
-                    className="w-7 h-7 rounded-md flex items-center justify-center text-sm"
-                    style={{ background: 'rgba(85, 88, 121, 0.1)', border: '1px solid rgba(85, 88, 121, 0.25)' }}
-                  >
-                    {user?.role === ROLES.INSTITUTION ? "🏛️" : user?.role === ROLES.ADMIN ? "⚙️" : "🎓"}
-                  </div>
-                  <div className="hidden sm:block text-left">
-                    <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{user?.displayName}</p>
-                    <p className="text-xs capitalize" style={{ color: 'var(--text-tertiary)' }}>{user?.role}</p>
-                  </div>
-                  <svg
-                    className={`w-4 h-4 transition-normal ${profileMenuOpen ? "rotate-180" : ""}`}
-                    style={{ color: 'var(--text-tertiary)' }}
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                  </svg>
+                  <span className="w-7 h-7 flex items-center justify-center bg-ink text-white"><Icon name={roleIcon} size={14} /></span>
+                  <span className="hidden sm:block text-left">
+                    <span className="block serif text-base leading-none">{user?.displayName}</span>
+                    <span className="block text-[9px] uppercase tracking-[0.16em] mt-1" style={{ color: "var(--text-tertiary)" }}>{user?.role}</span>
+                  </span>
+                  <Icon name="chevronDown" size={14} className={`transition-normal ${profileMenuOpen ? "rotate-180" : ""}`} style={{ color: "var(--text-tertiary)" }} />
                 </button>
 
-                {/* Profile Dropdown */}
                 {profileMenuOpen && (
-                  <div className="absolute right-0 mt-2 w-52 glass-card rounded-lg p-1.5 animate-fade-in-down" style={{ border: '1px solid var(--acrylic-border)', background: 'var(--bg-elevated)' }}>
-                    <div className="px-3 py-2 mb-1" style={{ borderBottom: '1px solid var(--acrylic-border)' }}>
-                      <p className="font-medium text-sm" style={{ color: 'var(--text-primary)' }}>{user?.displayName}</p>
-                      <p className="text-xs font-mono" style={{ color: 'var(--text-tertiary)' }}>
-                        {user?.address?.slice(0, 8)}...{user?.address?.slice(-6)}
-                      </p>
+                  <div className="absolute right-0 mt-2 w-60 bg-card border border-ink/15 p-1.5 animate-fade-in-down" style={{ boxShadow: "var(--shadow-md)" }}>
+                    <div className="px-3 py-3 mb-1 border-b border-ink/10">
+                      <p className="serif text-lg leading-none">{user?.displayName}</p>
+                      <p className="mono text-[10px] mt-2 break-all" style={{ color: "var(--text-tertiary)" }}>{user?.address?.slice(0, 12)}...{user?.address?.slice(-6)}</p>
                     </div>
-                    <Link
-                      href="/dashboard"
-                      className="flex items-center gap-3 px-3 py-2 rounded-md transition-normal text-sm"
-                      style={{ color: 'var(--text-secondary)' }}
-                      onClick={() => setProfileMenuOpen(false)}
-                    >
-                      <span>📊</span>
-                      <span>Dashboard</span>
-                    </Link>
-                    <Link
-                      href="/profile"
-                      className="flex items-center gap-3 px-3 py-2 rounded-md transition-normal text-sm"
-                      style={{ color: 'var(--text-secondary)' }}
-                      onClick={() => setProfileMenuOpen(false)}
-                    >
-                      <span>👤</span>
-                      <span>Profile</span>
-                    </Link>
-                    <Link
-                      href="/settings"
-                      className="flex items-center gap-3 px-3 py-2 rounded-md transition-normal text-sm"
-                      style={{ color: 'var(--text-secondary)' }}
-                      onClick={() => setProfileMenuOpen(false)}
-                    >
-                      <span>⚙️</span>
-                      <span>Settings</span>
-                    </Link>
-                    <hr style={{ border: 'none', borderTop: '1px solid var(--acrylic-border)', margin: '6px 0' }} />
-                    <button
-                      onClick={() => {
-                        setProfileMenuOpen(false);
-                        logout();
-                      }}
-                      className="w-full flex items-center gap-3 px-3 py-2 rounded-md transition-normal text-sm"
-                      style={{ color: 'var(--error)' }}
-                    >
-                      <span>🚪</span>
-                      <span>Logout</span>
+                    {[
+                      { href: "/dashboard", label: "Dashboard", icon: "chart" },
+                      { href: "/profile", label: "Profile", icon: "user" },
+                      { href: "/settings", label: "Settings", icon: "settings" },
+                    ].map((item) => (
+                      <Link key={item.href} href={item.href} onClick={() => setProfileMenuOpen(false)}
+                        className="flex items-center gap-3 px-3 py-2.5 text-sm transition-normal hover:bg-ink/5" style={{ color: "var(--text-secondary)" }}>
+                        <Icon name={item.icon} size={15} /> {item.label}
+                      </Link>
+                    ))}
+                    <div className="hairline my-1.5" />
+                    <button onClick={() => { setProfileMenuOpen(false); logout(); }} className="w-full flex items-center gap-3 px-3 py-2.5 text-sm transition-normal hover:bg-[rgba(163,78,72,.06)]" style={{ color: "var(--error)" }}>
+                      <Icon name="logout" size={15} /> Logout
                     </button>
                   </div>
                 )}
               </div>
             ) : (
-              <div className="flex items-center gap-2">
-                <Link
-                  href="/login"
-                  className="btn-secondary px-4 py-2 rounded-lg text-sm"
-                >
-                  Login
-                </Link>
-                <Link
-                  href="/signup"
-                  className="btn-primary px-4 py-2 rounded-lg text-sm hidden sm:inline-flex"
-                >
-                  Sign Up
-                </Link>
-              </div>
+              <>
+                <Link href="/login" className="hidden sm:inline-block text-[11px] uppercase tracking-[0.14em] transition-normal hover:text-brass-dark" style={{ color: "var(--text-secondary)" }}>Sign in</Link>
+                <Link href="/signup" className="btn-primary !px-4 !py-2 !text-[11px] !uppercase !tracking-[0.12em]">Get started</Link>
+              </>
             )}
 
-            {/* Mobile Menu Button */}
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="md:hidden p-2 rounded-md transition-normal"
+              className="lg:hidden w-9 h-9 flex items-center justify-center border border-ink/15 transition-normal hover:border-brass"
+              aria-label="Toggle menu"
             >
-              <svg className="w-5 h-5" style={{ color: 'var(--text-primary)' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                {mobileMenuOpen ? (
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                ) : (
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
-                )}
-              </svg>
+              <Icon name={mobileMenuOpen ? "close" : "menu"} size={17} />
             </button>
           </div>
         </div>
 
-        {/* Mobile Menu */}
         {mobileMenuOpen && (
-          <div className="md:hidden py-3 animate-fade-in-down" style={{ borderTop: '1px solid var(--acrylic-border)' }}>
+          <div className="lg:hidden py-3 border-t border-ink/10 animate-fade-in-down">
             <nav className="flex flex-col gap-1">
               {navLinks.map((link) => (
-                <Link
-                  key={link.href}
-                  href={link.href}
-                  className={`nav-link flex items-center gap-3 py-2.5 text-sm ${
-                    isActive(link.href) ? "active" : ""
-                  }`}
-                  onClick={() => setMobileMenuOpen(false)}
-                >
-                  <span className="text-lg">{link.icon}</span>
-                  <span>{link.label}</span>
+                <Link key={link.href} href={link.href} onClick={() => setMobileMenuOpen(false)} className={`nav-link ${isActive(link.href) ? "active" : ""}`}>
+                  <Icon name={link.icon} size={16} /> {link.label}
                 </Link>
               ))}
             </nav>

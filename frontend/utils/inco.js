@@ -18,7 +18,7 @@ import { ethers } from 'ethers';
 
 // ============ CONFIGURATION ============
 
-const INCO_CONFIG = {
+export const INCO_CONFIG = {
   // Enable real FHE - requires Base Sepolia network
   USE_REAL_FHE: process.env.NEXT_PUBLIC_USE_INCO_FHE === 'true',
   
@@ -206,6 +206,44 @@ async function decryptWithInco(handles, walletClient = null) {
 
 // ============ SIMULATED FHE (for local development) ============
 
+// Simulated handles are stored locally so demo private data can be decrypted
+// in the same browser. Real FHE handles are never stored here.
+const SIMULATED_HANDLE_KEY = 'verichain_simulated_handles';
+const simulatedHandleFallback = new Map();
+
+function readSimulatedHandles() {
+  if (typeof window === 'undefined') return {};
+  try {
+    return JSON.parse(localStorage.getItem(SIMULATED_HANDLE_KEY) || '{}');
+  } catch {
+    return {};
+  }
+}
+
+function persistSimulatedHandle(handle, value, options = {}) {
+  const record = {
+    value,
+    accountAddress: options.accountAddress || null,
+    dappAddress: options.dappAddress || null,
+    createdAt: Date.now(),
+  };
+  simulatedHandleFallback.set(handle, record);
+  if (typeof window === 'undefined') return;
+  try {
+    const store = readSimulatedHandles();
+    store[handle] = record;
+    localStorage.setItem(SIMULATED_HANDLE_KEY, JSON.stringify(store));
+  } catch (err) {
+    console.warn('[Inco] Could not persist simulated handle:', err.message);
+  }
+}
+
+function readSimulatedHandle(handle) {
+  const fromMemory = simulatedHandleFallback.get(handle) || null;
+  if (typeof window === 'undefined') return fromMemory;
+  return readSimulatedHandles()[handle] || fromMemory;
+}
+
 /**
  * Simulated encryption for local development
  * Uses SHA-256 hashing to create deterministic "encrypted" values
@@ -224,19 +262,27 @@ async function simulateEncrypt(value, options = {}) {
   const hashArray = Array.from(new Uint8Array(hashBuffer));
   const hashHex = '0x' + hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
   
+  const handle = hashHex.slice(0, 66); // bytes32 format
+  persistSimulatedHandle(handle, value, options);
   return {
     ciphertext: hashHex,
-    handle: hashHex.slice(0, 66), // bytes32 format
+    handle,
     isSimulated: true,
   };
 }
 
 function simulateDecrypt(handles) {
-  return handles.map(handle => ({
-    value: null, // Cannot actually decrypt simulated values
-    handle,
-    error: 'Cannot decrypt simulated values - use real Inco FHE on Base Sepolia',
-  }));
+  return handles.map(handle => {
+    const record = readSimulatedHandle(handle);
+    if (!record) {
+      return {
+        value: null,
+        handle,
+        error: 'No local plaintext for this handle (created in another browser or by real FHE)',
+      };
+    }
+    return { value: record.value, handle, isSimulated: true };
+  });
 }
 
 // ============ MAIN ENCRYPTION INTERFACE ============
@@ -315,8 +361,11 @@ export const VeriChainEncryption = {
    * Get configuration info
    */
   getConfig() {
+    const appChainId = parseInt(process.env.NEXT_PUBLIC_CHAIN_ID || '8119', 10);
     return {
       ...INCO_CONFIG,
+      appChainId,
+      chainMismatch: appChainId !== INCO_CONFIG.CHAIN_ID,
       isInitialized: this.initialized,
       isRealFHE: this.isRealFHE(),
     };
@@ -331,6 +380,7 @@ export const VeriChainEncryption = {
     if (!this.initialized) await this.init();
     
     if (this.useRealFHE) {
+      await assertIncoNetwork();
       return encryptWithInco(value, options);
     }
     return simulateEncrypt(value, options);
@@ -347,6 +397,7 @@ export const VeriChainEncryption = {
     const handleArray = Array.isArray(handles) ? handles : [handles];
     
     if (this.useRealFHE) {
+      await assertIncoNetwork();
       return decryptWithInco(handleArray, walletClient);
     }
     return simulateDecrypt(handleArray);
@@ -541,7 +592,9 @@ export function getExplorerUrl(hash, type = 'tx') {
  * Check if wallet is on the correct network for Inco
  */
 export async function checkNetwork() {
-  if (!window.ethereum) return { isCorrect: false, error: 'No wallet' };
+  if (typeof window === 'undefined' || !window.ethereum) {
+    return { isCorrect: false, error: 'No wallet' };
+  }
   
   try {
     const chainId = await window.ethereum.request({ method: 'eth_chainId' });
@@ -556,6 +609,22 @@ export async function checkNetwork() {
   } catch (error) {
     return { isCorrect: false, error: error.message };
   }
+}
+
+/**
+ * Real FHE is bound to a contract on Base Sepolia. Fail clearly instead of
+ * creating handles on a chain where the Inco contract does not exist.
+ */
+export async function assertIncoNetwork() {
+  const status = await checkNetwork();
+  if (!status.isCorrect) {
+    throw new Error(
+      `Real Inco FHE requires Base Sepolia (chain ${INCO_CONFIG.CHAIN_ID}); ` +
+      `wallet is on ${status.current ?? status.error ?? 'an unknown network'}. ` +
+      `Switch networks or set NEXT_PUBLIC_USE_INCO_FHE=false to use local simulation.`
+    );
+  }
+  return status;
 }
 
 /**

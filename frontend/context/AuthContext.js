@@ -6,8 +6,10 @@
  * without requiring blockchain authorization
  */
 
-import { createContext, useContext, useState, useEffect, useCallback } from "react";
+import { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
 import { ethers } from "ethers";
+import Icon from "../components/Icon";
+import { checkInstitutionStatus, CONTRACT_ADDRESS, CHAIN_ID } from "../utils/contract";
 
 // User roles
 export const ROLES = {
@@ -30,47 +32,122 @@ const STORAGE_KEYS = {
 // Demo mode - for hackathon judging
 const DEMO_MODE_ENABLED = process.env.NEXT_PUBLIC_DEMO_MODE === 'true';
 
+// Demo identities are fixed and known; a forged `isDemo` entry with an
+// arbitrary address must never be trusted as a privileged demo session.
+const DEMO_ADDRESSES = {
+  admin: '0xDEMO000000000000000000000000000000ADMIN',
+  institution: '0xDEMO00000000000000000000000000INSTITUTE',
+  holder: '0xDEMO0000000000000000000000000000HOLDER',
+};
+const DEMO_ROLE_BY_ADDRESS = Object.fromEntries(
+  Object.entries(DEMO_ADDRESSES).map(([role, address]) => [address.toLowerCase(), role])
+);
+const isKnownDemoAddress = (address) =>
+  Boolean(address && DEMO_ROLE_BY_ADDRESS[String(address).toLowerCase()]);
+
+/**
+ * Derive authority from on-chain state only. Caller-supplied roles are never
+ * trusted. Any failure degrades to the least-privileged role with
+ * `roleVerified:false`, which blocks every privileged gate.
+ */
+async function resolveOnChainRole(address) {
+  const fallback = {
+    role: ROLES.HOLDER, verified: false,
+    isOwner: false, isInstitution: false, error: null,
+  };
+
+  if (!address || !ethers.isAddress(address)) {
+    return { ...fallback, error: "Invalid wallet address" };
+  }
+  if (!CONTRACT_ADDRESS || !ethers.isAddress(CONTRACT_ADDRESS)) {
+    return { ...fallback, error: "Contract address is not configured" };
+  }
+
+  try {
+    const status = await checkInstitutionStatus(address, CONTRACT_ADDRESS, CHAIN_ID);
+    if (!status.success) return { ...fallback, error: status.error || "Role lookup failed" };
+
+    const isOwner = Boolean(status.isOwner);
+    const isInstitution = Boolean(status.isAuthorized);
+    return {
+      role: isOwner ? ROLES.ADMIN : isInstitution ? ROLES.INSTITUTION : ROLES.HOLDER,
+      verified: true,
+      isOwner,
+      isInstitution,
+      error: null,
+    };
+  } catch (err) {
+    return { ...fallback, error: err?.message || "Role lookup failed" };
+  }
+}
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [roleError, setRoleError] = useState("");
   const [demoMode, setDemoMode] = useState(false);
+  const userRef = useRef(null);
+
+  useEffect(() => { userRef.current = user; }, [user]);
 
   // Initialize from local storage
   useEffect(() => {
     const initAuth = async () => {
       try {
         // Check for demo mode
-        const storedDemoMode = localStorage.getItem(STORAGE_KEYS.DEMO_MODE);
-        if (storedDemoMode === 'true' || DEMO_MODE_ENABLED) {
-          setDemoMode(true);
-        }
+        const demoEnabled =
+          localStorage.getItem(STORAGE_KEYS.DEMO_MODE) === 'true' || DEMO_MODE_ENABLED;
+        if (demoEnabled) setDemoMode(true);
 
         const stored = localStorage.getItem(STORAGE_KEYS.USER);
-        if (stored) {
-          const userData = JSON.parse(stored);
-          
-          // In demo mode, restore user without wallet check
-          if (userData.isDemo) {
-            setUser(userData);
-            setLoading(false);
+        if (!stored) return;
+        const userData = JSON.parse(stored);
+
+        // Demo sessions are simulated by design, but only when demo mode is
+        // genuinely enabled and the identity is one of our known demo wallets.
+        if (userData.isDemo) {
+          if (demoEnabled && isKnownDemoAddress(userData.address)) {
+            const demoUser = {
+              ...userData,
+              role: DEMO_ROLE_BY_ADDRESS[userData.address.toLowerCase()],
+              roleVerified: true,
+            };
+            userRef.current = demoUser;
+            setUser(demoUser);
             return;
           }
-          
-          // Verify wallet is still connected
-          if (window.ethereum) {
-            const accounts = await window.ethereum.request({ 
-              method: "eth_accounts" 
-            });
-            
-            if (accounts.length > 0 && 
-                accounts[0].toLowerCase() === userData.address.toLowerCase()) {
-              setUser(userData);
-            } else {
-              // Wallet disconnected or changed
-              localStorage.removeItem(STORAGE_KEYS.USER);
-            }
-          }
+          localStorage.removeItem(STORAGE_KEYS.USER);
+          localStorage.removeItem(STORAGE_KEYS.REMEMBER);
+          return;
+        }
+
+        // Real users: wallet must still be connected, and the role must be
+        // re-derived from chain state on every restore.
+        const accounts = window.ethereum
+          ? await window.ethereum.request({ method: "eth_accounts" })
+          : [];
+        if (!accounts.length ||
+            accounts[0].toLowerCase() !== String(userData.address || "").toLowerCase()) {
+          localStorage.removeItem(STORAGE_KEYS.USER);
+          localStorage.removeItem(STORAGE_KEYS.REMEMBER);
+          return;
+        }
+
+        const resolved = await resolveOnChainRole(userData.address);
+        const restored = {
+          ...userData,
+          role: resolved.role,
+          roleVerified: resolved.verified,
+          roleCheckedAt: Date.now(),
+          roleError: resolved.error,
+          isOwner: resolved.isOwner,
+        };
+        userRef.current = restored;
+        setUser(restored);
+        setRoleError(resolved.verified ? "" : "Stored role could not be verified on-chain; privileged actions are disabled.");
+        if (localStorage.getItem(STORAGE_KEYS.REMEMBER) === "true") {
+          localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(restored));
         }
       } catch (err) {
         console.error("Auth init error:", err);
@@ -82,26 +159,21 @@ export function AuthProvider({ children }) {
 
     initAuth();
 
-    // Listen for account changes
+    // Listen for account changes (only remove our own listener on cleanup)
+    const handleAccountsChanged = () => logout();
     if (window.ethereum) {
-      window.ethereum.on("accountsChanged", (accounts) => {
-        if (accounts.length === 0) {
-          logout();
-        } else {
-          // Account changed, require re-login
-          logout();
-        }
-      });
+      window.ethereum.on("accountsChanged", handleAccountsChanged);
     }
 
     return () => {
       if (window.ethereum) {
-        window.ethereum.removeAllListeners("accountsChanged");
+        window.ethereum.removeListener("accountsChanged", handleAccountsChanged);
       }
     };
   }, []);
 
-  // Connect wallet and authenticate
+  // Connect wallet and authenticate.
+  // NOTE: `role` is kept only for backwards compatibility and is never trusted.
   const login = useCallback(async (role, rememberMe = false) => {
     setError("");
     setLoading(true);
@@ -129,8 +201,8 @@ export function AuthProvider({ children }) {
       const message = [
         "🔐 VeriChain Authentication",
         "",
-        `Role: ${role}`,
         `Address: ${address}`,
+        `Network: ${CHAIN_ID}`,
         `Timestamp: ${timestamp}`,
         "",
         "Sign this message to authenticate.",
@@ -146,16 +218,23 @@ export function AuthProvider({ children }) {
         throw new Error("Signature verification failed");
       }
 
-      // Create user object
+      // Authority comes from the chain, not from the role selected in the UI.
+      const resolved = await resolveOnChainRole(address);
       const userData = {
         address,
-        role,
+        role: resolved.role,
+        roleVerified: resolved.verified,
+        roleCheckedAt: Date.now(),
+        roleError: resolved.error,
+        isOwner: resolved.isOwner,
         signature,
         timestamp,
         displayName: `${address.slice(0, 6)}...${address.slice(-4)}`,
       };
 
+      userRef.current = userData;
       setUser(userData);
+      setRoleError(resolved.verified ? "" : "Role could not be verified on-chain; privileged actions are disabled.");
 
       // Save to local storage if remember me
       if (rememberMe) {
@@ -188,6 +267,29 @@ export function AuthProvider({ children }) {
     localStorage.removeItem(STORAGE_KEYS.REMEMBER);
   }, []);
 
+  /** Re-read on-chain authority for the current real user before privileged actions. */
+  const refreshUserRole = useCallback(async () => {
+    const current = userRef.current;
+    if (!current) return null;
+    if (current.isDemo) return current;
+    const resolved = await resolveOnChainRole(current.address);
+    const next = {
+      ...current,
+      role: resolved.role,
+      roleVerified: resolved.verified,
+      roleCheckedAt: Date.now(),
+      roleError: resolved.error,
+      isOwner: resolved.isOwner,
+    };
+    userRef.current = next;
+    setUser(next);
+    setRoleError(resolved.verified ? "" : "Role could not be verified on-chain; privileged actions are disabled.");
+    if (localStorage.getItem(STORAGE_KEYS.REMEMBER) === "true") {
+      localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(next));
+    }
+    return next;
+  }, []);
+
   // Enable/disable demo mode
   const toggleDemoMode = useCallback((enabled) => {
     setDemoMode(enabled);
@@ -208,29 +310,25 @@ export function AuthProvider({ children }) {
     setLoading(true);
 
     try {
-      // Generate a demo address
-      const demoAddresses = {
-        admin: '0xDEMO000000000000000000000000000000ADMIN',
-        institution: '0xDEMO00000000000000000000000000INSTITUTE',
-        holder: '0xDEMO0000000000000000000000000000HOLDER',
-      };
-
       const demoNames = {
         admin: '🎭 Demo Admin',
         institution: '🏫 Demo University',
         holder: '🎓 Demo Student',
       };
 
-      const address = demoAddresses[role] || demoAddresses.holder;
-      
+      const address = DEMO_ADDRESSES[role] || DEMO_ADDRESSES.holder;
+      const demoRole = DEMO_ROLE_BY_ADDRESS[address.toLowerCase()];
+
       const userData = {
         address,
-        role,
+        role: demoRole,
+        roleVerified: true, // demo authority is simulated by design
         isDemo: true,
         timestamp: Date.now(),
-        displayName: demoNames[role] || 'Demo User',
+        displayName: demoNames[demoRole] || 'Demo User',
       };
 
+      userRef.current = userData;
       setUser(userData);
       localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(userData));
       
@@ -248,6 +346,9 @@ export function AuthProvider({ children }) {
   const hasRole = useCallback((requiredRole) => {
     if (!user) return false;
     if (requiredRole === ROLES.GUEST) return true;
+    // Privileged roles require a demo session or a freshly chain-verified role.
+    const trusted = user.isDemo === true || user.roleVerified === true;
+    if (!trusted) return false;
     if (user.role === ROLES.ADMIN) return true; // Admin has all roles
     return user.role === requiredRole;
   }, [user]);
@@ -256,17 +357,20 @@ export function AuthProvider({ children }) {
   const isAuthenticated = !!user;
   
   // Computed role checks
-  const isAdmin = user?.role === ROLES.ADMIN;
-  const isInstitution = user?.role === ROLES.INSTITUTION || user?.role === ROLES.ADMIN;
-  const isHolder = user?.role === ROLES.HOLDER;
+  const isAdmin = hasRole(ROLES.ADMIN);
+  const isInstitution = hasRole(ROLES.INSTITUTION); // admins retain the wildcard
+  const trustedRole = user && (user.isDemo || user.roleVerified) ? user.role : null;
+  const isHolder = trustedRole === ROLES.HOLDER;
 
   const value = {
     user,
     loading,
     error,
+    roleError,
     login,
     logout,
     hasRole,
+    refreshUserRole,
     isAuthenticated,
     isAdmin,
     isInstitution,
@@ -302,10 +406,10 @@ export function withAuth(Component, requiredRole = null) {
 
     if (loading) {
       return (
-        <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900">
-          <div className="glass-card p-8 rounded-2xl">
-            <div className="animate-spin w-8 h-8 border-4 border-purple-500 border-t-transparent rounded-full mx-auto"></div>
-            <p className="text-white mt-4">Loading...</p>
+        <div className="min-h-screen flex items-center justify-center animated-bg">
+          <div className="glass-card p-8">
+            <div className="loading-spinner mx-auto"></div>
+            <p className="text-sm mt-4" style={{ color: "var(--text-secondary)" }}>Loading...</p>
           </div>
         </div>
       );
@@ -320,11 +424,11 @@ export function withAuth(Component, requiredRole = null) {
 
     if (requiredRole && !hasRole(requiredRole)) {
       return (
-        <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900">
-          <div className="glass-card p-8 rounded-2xl text-center">
-            <div className="text-6xl mb-4">🚫</div>
-            <h1 className="text-2xl font-bold text-white mb-2">Access Denied</h1>
-            <p className="text-gray-300">You don't have permission to access this page.</p>
+        <div className="min-h-screen flex items-center justify-center animated-bg">
+          <div className="glass-card p-10 text-center">
+            <Icon name="lock" size={30} className="mx-auto mb-5 text-brass-dark" />
+            <h1 className="display text-3xl mb-3">Access denied</h1>
+            <p className="text-sm" style={{ color: "var(--text-secondary)" }}>You don't have permission to access this page.</p>
           </div>
         </div>
       );

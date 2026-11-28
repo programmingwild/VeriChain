@@ -15,6 +15,10 @@ const PINATA_PIN_FILE = `${PINATA_API_URL}/pinning/pinFileToIPFS`;
  * Creates the authorization headers for Pinata API
  */
 function getPinataHeaders() {
+  // JWT is preferred; API keys are a legacy fallback. Never use NEXT_PUBLIC_*.
+  const jwt = process.env.PINATA_JWT;
+  if (jwt) return { Authorization: `Bearer ${jwt}` };
+
   const apiKey = process.env.PINATA_API_KEY;
   const secretKey = process.env.PINATA_SECRET_KEY;
 

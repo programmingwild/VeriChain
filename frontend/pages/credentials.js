@@ -8,6 +8,9 @@ import { useRouter } from "next/router";
 import Head from "next/head";
 import Link from "next/link";
 import { useAuth } from "../context/AuthContext";
+import {
+  getCredentialsByWallet, fetchMetadata, CONTRACT_ADDRESS, CHAIN_ID,
+} from "../utils/contract";
 import Header from "../components/Header";
 import CredentialCard from "../components/CredentialCard";
 import BackButton from "../components/BackButton";
@@ -48,10 +51,12 @@ const MOCK_CREDENTIALS = [
 
 export default function CredentialsPage() {
   const router = useRouter();
-  const { user, isAuthenticated, loading } = useAuth();
+  const { user, isAuthenticated, loading, isDemoUser } = useAuth();
   const [credentials, setCredentials] = useState([]);
   const [filter, setFilter] = useState("all");
   const [searchTerm, setSearchTerm] = useState("");
+  const [loadingCredentials, setLoadingCredentials] = useState(false);
+  const [loadError, setLoadError] = useState("");
 
   useEffect(() => {
     if (!loading && !isAuthenticated) {
@@ -60,14 +65,47 @@ export default function CredentialsPage() {
   }, [loading, isAuthenticated, router]);
 
   useEffect(() => {
-    // Load credentials from localStorage or use mock data
-    const saved = localStorage.getItem("verichain_credentials");
-    if (saved) {
-      setCredentials(JSON.parse(saved));
-    } else {
-      setCredentials(MOCK_CREDENTIALS);
-    }
-  }, []);
+    if (loading || !isAuthenticated || !user?.address) return;
+    let cancelled = false;
+    (async () => {
+      setLoadingCredentials(true);
+      setLoadError("");
+      try {
+        if (isDemoUser) {
+          const saved = localStorage.getItem("verichain_credentials");
+          if (!cancelled) setCredentials(saved ? JSON.parse(saved) : MOCK_CREDENTIALS);
+          return;
+        }
+        const result = await getCredentialsByWallet(user.address, CONTRACT_ADDRESS, CHAIN_ID);
+        if (!result.success) throw new Error(result.error);
+        const enriched = await Promise.all(result.credentials.map(async (c) => {
+          const m = await fetchMetadata(c.tokenURI);
+          const metadata = m.success ? m.metadata : {};
+          const attr = (t) => metadata?.attributes?.find((a) => a.trait_type === t)?.value;
+          return {
+            id: c.tokenId,
+            tokenId: c.tokenId,
+            title: metadata.name || attr("Credential Type") || `Credential #${c.tokenId}`,
+            institution: attr("Issuing Institution") || c.issuer,
+            issueDate: c.issuedAtDate ? c.issuedAtDate.toISOString().split("T")[0] : "",
+            expirationDate: metadata.expirationDate || null,
+            credentialType: String(metadata.credentialType || "degree").toLowerCase(),
+            status: c.isRevoked || !c.isValid ? "revoked" : "valid",
+            credentialHash: c.tokenURI,
+          };
+        }));
+        if (!cancelled) setCredentials(enriched);
+      } catch (err) {
+        if (!cancelled) {
+          setCredentials([]);
+          setLoadError(err.message || "Failed to read credentials from the blockchain");
+        }
+      } finally {
+        if (!cancelled) setLoadingCredentials(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [loading, isAuthenticated, isDemoUser, user?.address]);
 
   const filteredCredentials = credentials.filter((cred) => {
     const matchesFilter = filter === "all" || cred.credentialType === filter;
@@ -104,6 +142,18 @@ export default function CredentialsPage() {
         <Header />
 
         <main className="relative z-10 max-w-6xl mx-auto px-4 py-8">
+          {loadError && (
+            <div className="alert alert-error mb-6"><span>{loadError}</span></div>
+          )}
+          {loadingCredentials && (
+            <div className="glass-card p-8 rounded-lg text-center mb-6">
+              <div className="loading-spinner mx-auto" />
+              <p className="text-sm mt-3" style={{ color: "var(--text-secondary)" }}>
+                Reading credentials from the blockchain...
+              </p>
+            </div>
+          )}
+
           {/* Back Button */}
           <div className="mb-4">
             <BackButton fallbackPath="/dashboard" />

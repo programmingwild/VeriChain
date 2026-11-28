@@ -1,45 +1,52 @@
 /**
  * IPFS Metadata Upload API Route
  * POST /api/ipfs/metadata
+ * Requires a single-use, address-bound signature from the issuing institution.
  */
 
 import { createCredentialMetadata, uploadMetadataToIPFS } from "../../../utils/ipfs";
+import { verifySignedRequest } from "../../../utils/serverAuth";
+import { putLocalMetadata } from "../../../utils/localIpfsStore";
+import { rateLimit, rejectRateLimited } from "../../../utils/rateLimit";
 
-// In-memory storage for local development fallback
-const localMetadataStore = new Map();
+const DEMO_UPLOAD =
+  process.env.ALLOW_UNAUTHENTICATED_IPFS_UPLOAD === "true" && process.env.NODE_ENV !== "production";
+const LOCAL_FALLBACK =
+  process.env.NODE_ENV !== "production" && process.env.ALLOW_LOCAL_IPFS_FALLBACK !== "false";
 
 export default async function handler(req, res) {
-  if (req.method !== "POST") {
-    return res.status(405).json({ error: "Method not allowed" });
-  }
+  if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
+  const limit = rateLimit(req, { name: "ipfs-upload", max: 10, windowMs: 60_000 });
+  if (!limit.ok) return rejectRateLimited(res, limit);
 
   try {
     const {
-      name,
-      description,
-      image,
-      credentialType,
-      issuingInstitution,
-      institutionWallet,
-      recipientWallet,
-      recipientName,
-      issueDate,
-      expirationDate,
-      additionalData,
+      name, description, image, credentialType, issuingInstitution,
+      institutionWallet, recipientWallet, recipientName, issueDate,
+      expirationDate, additionalData,
     } = req.body;
 
-    // Validate required fields
     if (!name || !credentialType || !issuingInstitution || !recipientWallet) {
       return res.status(400).json({
         success: false,
         error: "Missing required fields: name, credentialType, issuingInstitution, recipientWallet",
       });
     }
+    if (additionalData !== undefined &&
+        (typeof additionalData !== "object" || additionalData === null ||
+         Array.isArray(additionalData) || JSON.stringify(additionalData).length > 4096)) {
+      return res.status(400).json({ success: false, error: "Invalid additionalData" });
+    }
 
-    // Create properly formatted metadata
+    if (!DEMO_UPLOAD) {
+      const auth = verifySignedRequest(req.body, "ipfs-upload", "institutionWallet");
+      if (!auth.ok) return res.status(401).json({ success: false, error: auth.error });
+    }
+
     const metadata = createCredentialMetadata({
-      name,
-      description: description || `${credentialType} issued by ${issuingInstitution}`,
+      name: String(name).slice(0, 200),
+      description: description ? String(description).slice(0, 2000)
+        : `${credentialType} issued by ${issuingInstitution}`,
       image: image || "",
       credentialType,
       issuingInstitution,
@@ -51,9 +58,7 @@ export default async function handler(req, res) {
       additionalData,
     });
 
-    // Try IPFS upload
     const result = await uploadMetadataToIPFS(metadata);
-
     if (result.success) {
       return res.json({
         success: true,
@@ -62,30 +67,28 @@ export default async function handler(req, res) {
         gatewayUrl: result.gatewayUrl,
         metadata,
       });
-    } else {
-      // Fallback to local storage for development
-      const localHash = `QmLocal${Date.now()}${Math.random().toString(36).slice(2, 10)}`;
-      localMetadataStore.set(localHash, metadata);
-      
-      console.log(`Stored locally: ${localHash}`);
-      
+    }
+
+    // A failed upload must never produce a fake CID: that would let a token
+    // mint with metadata invented at verification time.
+    if (LOCAL_FALLBACK) {
+      const localHash = putLocalMetadata(metadata);
       return res.json({
         success: true,
         ipfsUri: `ipfs://${localHash}`,
         ipfsHash: localHash,
         gatewayUrl: `/api/ipfs/${localHash}`,
         metadata,
-        _note: "Stored locally (IPFS not configured)",
+        storage: "local",
+        _note: "In-process development fallback; not pinned to IPFS.",
       });
     }
+    return res.status(503).json({
+      success: false,
+      error: `IPFS upload unavailable: ${result.error || "Pinata not configured"}`,
+    });
   } catch (error) {
     console.error("Metadata upload error:", error);
-    return res.status(500).json({
-      success: false,
-      error: error.message,
-    });
+    return res.status(500).json({ success: false, error: error.message });
   }
 }
-
-// Export local store for the fetch endpoint
-export { localMetadataStore };

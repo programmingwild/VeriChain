@@ -9,16 +9,15 @@ import { useRouter } from 'next/router';
 import Head from 'next/head';
 import Link from 'next/link';
 import { ethers } from 'ethers';
-import { generateCertificatePDF, downloadCertificatePDF } from '../../utils/generateCertificatePDF';
-
-// Contract ABI (minimal for verification)
-const CONTRACT_ABI = [
-  "function getCredential(uint256 tokenId) view returns (tuple(string title, string description, string institution, address recipient, uint256 issueDate, string metadata, bool revoked))",
-  "function ownerOf(uint256 tokenId) view returns (address)",
-  "function tokenURI(uint256 tokenId) view returns (string)"
-];
-
-const CONTRACT_ADDRESS = process.env.NEXT_PUBLIC_CONTRACT_ADDRESS || '0x5fbdb2315678afecb367f032d93f642f64180aa3';
+import { downloadCertificatePDF } from '../../utils/generateCertificatePDF';
+import {
+  verifyCredential as verifyCredentialOnChain,
+  fetchMetadata,
+  getNetworkConfig,
+  NETWORKS,
+  CONTRACT_ADDRESS as DEFAULT_CONTRACT_ADDRESS,
+  CHAIN_ID as DEFAULT_CHAIN_ID,
+} from '../../utils/contract';
 
 export default function VerifyCredential() {
   const router = useRouter();
@@ -31,10 +30,8 @@ export default function VerifyCredential() {
   const [downloadStarted, setDownloadStarted] = useState(false);
 
   useEffect(() => {
-    if (tokenId) {
-      verifyCredential();
-    }
-  }, [tokenId]);
+    if (tokenId) verifyCredential();
+  }, [tokenId, router.query.contract, router.query.chain]);
 
   // Auto-download PDF if requested via QR code
   useEffect(() => {
@@ -50,58 +47,75 @@ export default function VerifyCredential() {
       setError(null);
       setVerificationStatus('verifying');
 
-      // Connect to the blockchain
-      let provider;
-      if (typeof window !== 'undefined' && window.ethereum) {
-        provider = new ethers.BrowserProvider(window.ethereum);
-      } else {
-        // Fallback to localhost for development
-        provider = new ethers.JsonRpcProvider('http://localhost:8545');
+      const token = String(tokenId).trim();
+      if (!/^\d+$/.test(token)) throw new Error('Invalid token ID');
+
+      // Trust the contract/chain carried by the QR link, not a hard-coded local default.
+      const rawContract = router.query.contract;
+      const contract = typeof rawContract === 'string' && rawContract
+        ? rawContract
+        : DEFAULT_CONTRACT_ADDRESS;
+      if (!ethers.isAddress(contract)) throw new Error('Invalid contract address in verification link');
+
+      const rawChain = Array.isArray(router.query.chain) ? router.query.chain[0] : router.query.chain;
+      const chainId = rawChain && /^\d+$/.test(String(rawChain))
+        ? parseInt(rawChain, 10)
+        : DEFAULT_CHAIN_ID;
+      if (!NETWORKS[chainId]) throw new Error('Unsupported chain in verification link');
+
+      const result = await verifyCredentialOnChain(token, contract, chainId);
+      if (!result.success) {
+        throw new Error(result.error || 'Unable to verify this credential');
       }
 
-      const contract = new ethers.Contract(CONTRACT_ADDRESS, CONTRACT_ABI, provider);
+      const metadataResult = await fetchMetadata(result.tokenURI);
+      const metadata = metadataResult.success ? metadataResult.metadata : null;
+      const getAttribute = (trait) =>
+        metadata?.attributes?.find((a) => a.trait_type === trait)?.value;
 
-      // Fetch credential data
-      const credentialData = await contract.getCredential(tokenId);
-      const owner = await contract.ownerOf(tokenId);
+      const authorized = Boolean(result.isInstitutionAuthorized);
+      const valid = Boolean(result.isValid) && !result.isRevoked && authorized;
+      const status = result.isRevoked ? 'revoked' : valid ? 'verified' : 'error';
 
-      // Check if credential is valid (not revoked)
-      if (credentialData.revoked) {
-        setVerificationStatus('revoked');
+      if (status === 'revoked') {
         setError('This credential has been revoked by the issuing institution.');
-      } else {
-        setVerificationStatus('verified');
+      } else if (!authorized) {
+        setError('The issuing institution is no longer authorized.');
+      } else if (!result.isValid) {
+        setError('This credential is not valid on-chain.');
       }
 
-      // Format credential object
+      setVerificationStatus(status);
       setCredential({
-        tokenId: tokenId,
-        title: credentialData.title,
-        description: credentialData.description,
-        institution: credentialData.institution,
-        recipient: credentialData.recipient,
-        owner: owner,
-        issueDate: new Date(Number(credentialData.issueDate) * 1000).toLocaleDateString('en-US', {
-          year: 'numeric',
-          month: 'long',
-          day: 'numeric'
-        }),
-        issueDateRaw: Number(credentialData.issueDate),
-        metadata: credentialData.metadata,
-        revoked: credentialData.revoked,
-        contractAddress: CONTRACT_ADDRESS
+        tokenId: token,
+        title: metadata?.name || getAttribute('Credential Type') || `Credential #${token}`,
+        description: metadata?.description || '',
+        institution: getAttribute('Issuing Institution') || result.issuer,
+        recipient: result.holder,
+        recipientName: getAttribute('Recipient Name'),
+        owner: result.holder,
+        issueDate: result.issuedAtDate
+          ? result.issuedAtDate.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })
+          : 'Unknown',
+        issueDateRaw: result.issuedAt,
+        metadata: result.tokenURI,
+        revoked: result.isRevoked,
+        contractAddress: contract,
+        chainId,
+        network: getNetworkConfig(chainId).name,
       });
-
     } catch (err) {
       console.error('Verification error:', err);
       setVerificationStatus('error');
-      
-      if (err.message.includes('ERC721NonexistentToken') || err.message.includes('invalid token')) {
+      setCredential(null);
+
+      const message = String(err.message || '');
+      if (message.includes('ERC721NonexistentToken') || message.includes('invalid token') || message.includes('CALL_EXCEPTION') || message.includes('no data')) {
         setError('This credential does not exist. The token ID may be invalid.');
-      } else if (err.message.includes('network')) {
+      } else if (message.includes('network') || message.includes('resolve')) {
         setError('Unable to connect to the blockchain network. Please try again.');
       } else {
-        setError('Failed to verify credential. Please ensure you are connected to the correct network.');
+        setError('Failed to verify credential. Please ensure you are scanning a valid VeriChain QR code.');
       }
     } finally {
       setLoading(false);
@@ -280,7 +294,7 @@ export default function VerifyCredential() {
                       <rect x="14" y="14" width="7" height="7"/>
                       <rect x="3" y="14" width="7" height="7"/>
                     </svg>
-                    <span>Verified on Ethereum Blockchain</span>
+                    <span>Verified on {credential.network}</span>
                   </div>
                 </div>
               </>

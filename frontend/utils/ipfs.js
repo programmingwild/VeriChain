@@ -10,18 +10,29 @@ const PINATA_API_URL = "https://api.pinata.cloud";
 const PINATA_PIN_JSON = `${PINATA_API_URL}/pinning/pinJSONToIPFS`;
 const PINATA_PIN_FILE = `${PINATA_API_URL}/pinning/pinFileToIPFS`;
 
+async function fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
- * Gets Pinata headers from environment variables
- * Works with both NEXT_PUBLIC_ (client) and regular (server) env vars
+ * Gets Pinata headers from SERVER-ONLY environment variables.
+ * NEVER use NEXT_PUBLIC_* for secrets: those are embedded in client bundles.
  */
 function getPinataHeaders() {
-  const apiKey = process.env.NEXT_PUBLIC_PINATA_API_KEY || process.env.PINATA_API_KEY;
-  const secretKey = process.env.NEXT_PUBLIC_PINATA_SECRET_KEY || process.env.PINATA_SECRET_KEY;
+  const jwt = process.env.PINATA_JWT;
+  if (jwt) return { Authorization: `Bearer ${jwt}` };
 
+  const apiKey = process.env.PINATA_API_KEY;
+  const secretKey = process.env.PINATA_SECRET_KEY;
   if (!apiKey || !secretKey) {
-    throw new Error("Pinata API keys not configured");
+    throw new Error("Pinata credentials not configured (set PINATA_JWT or PINATA_API_KEY + PINATA_SECRET_KEY)");
   }
-
   return {
     pinata_api_key: apiKey,
     pinata_secret_api_key: secretKey,
@@ -85,7 +96,7 @@ export async function uploadMetadataToIPFS(metadata) {
   try {
     const headers = getPinataHeaders();
 
-    const response = await fetch(PINATA_PIN_JSON, {
+    const response = await fetchWithTimeout(PINATA_PIN_JSON, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -175,7 +186,7 @@ export async function fetchFromIPFS(ipfsUri) {
 export async function validatePinataConfig() {
   try {
     const headers = getPinataHeaders();
-    const response = await fetch(`${PINATA_API_URL}/data/testAuthentication`, {
+    const response = await fetchWithTimeout(`${PINATA_API_URL}/data/testAuthentication`, {
       headers,
     });
     return response.ok;

@@ -6,6 +6,7 @@
 import { useState, useEffect, useRef } from "react";
 import Head from "next/head";
 import { useRouter } from "next/router";
+import { useAuth } from "../context/AuthContext";
 import {
   connectWallet,
   switchNetwork,
@@ -13,6 +14,7 @@ import {
   issueCredential,
   revokeCredential as revokeCredentialOnChain,
   getCredentialsByWallet,
+  getCredentialsByIssuer,
   uploadMetadata,
   fetchMetadata,
   formatAddress,
@@ -41,6 +43,8 @@ const CREDENTIAL_TYPES = [
 ];
 
 export default function IssuePage() {
+  const { isDemoUser, user } = useAuth();
+
   // Wallet state
   const [wallet, setWallet] = useState(null);
   const [isAuthorized, setIsAuthorized] = useState(false);
@@ -69,6 +73,15 @@ export default function IssuePage() {
   // Contract address
   const [contractAddress, setContractAddress] = useState(CONTRACT_ADDRESS);
   const isProcessingRef = useRef(false); // Prevent double-clicks
+
+  // Demo sessions issue locally with a simulated institution wallet.
+  useEffect(() => {
+    if (isDemoUser && !wallet) {
+      setWallet({ address: user?.address, signer: null, chainId: CHAIN_ID, isDemo: true });
+      setIsAuthorized(true);
+      setIsOwner(false);
+    }
+  }, [isDemoUser, user?.address]);
 
   // Check for MetaMask on mount
   useEffect(() => {
@@ -104,12 +117,17 @@ export default function IssuePage() {
 
   // Check authorization status when wallet connects
   useEffect(() => {
-    if (wallet && contractAddress) {
+    if (wallet && contractAddress && !wallet.isDemo) {
       checkAuthorization();
     }
   }, [wallet, contractAddress]);
 
   const checkAuthorization = async () => {
+    if (wallet?.isDemo) return;
+    // Never leave a previous "authorized" state while re-checking a new
+    // account or after an RPC failure.
+    setIsAuthorized(false);
+    setIsOwner(false);
     try {
       const status = await checkInstitutionStatus(wallet.address, contractAddress, CHAIN_ID);
       if (status.success) {
@@ -197,6 +215,33 @@ export default function IssuePage() {
     setSuccess("");
 
     try {
+      if (wallet.isDemo) {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        const issuedAt = new Date().toISOString();
+        const record = {
+          tokenId: 100000 + (Date.now() % 100000),
+          txHash: `0xDEMO${Math.random().toString(16).slice(2, 10)}`,
+          recipient: formData.recipientWallet,
+          recipientName: formData.recipientName,
+          credentialType: formData.credentialType,
+          achievementName: formData.credentialName || `${formData.credentialType} - ${formData.recipientName}`,
+          achievementDescription: formData.description || "",
+          issuer: user?.displayName || "Demo Institution",
+          issuedAt,
+          hasPrivateData: false,
+          isDemo: true,
+        };
+        const existing = JSON.parse(localStorage.getItem("demo_credentials") || "[]");
+        localStorage.setItem("demo_credentials", JSON.stringify([...existing, record]));
+        setSuccess(`Demo: credential issued locally (token #${record.tokenId}). No on-chain transaction was sent.`);
+        setFormData({
+          recipientWallet: "", recipientName: "", credentialType: "Certificate",
+          credentialName: "", description: "", issuingInstitution: "",
+          expirationDate: "", additionalData: "",
+        });
+        return;
+      }
+
       // Step 1: Upload metadata to IPFS
       setSuccess("Uploading metadata to IPFS...");
       
@@ -213,7 +258,7 @@ export default function IssuePage() {
         additionalData: formData.additionalData ? JSON.parse(formData.additionalData) : {},
       };
 
-      const ipfsResult = await uploadMetadata(metadataPayload);
+      const ipfsResult = await uploadMetadata(metadataPayload, wallet.signer);
       
       if (!ipfsResult.success) {
         throw new Error(ipfsResult.error || "Failed to upload metadata to IPFS");
@@ -273,11 +318,22 @@ export default function IssuePage() {
 
     setLoadingCredentials(true);
     try {
-      // This is a simplified approach - in production you'd query events
-      // For demo, we'll show a message that credentials can be viewed on verify page
-      setLoadingCredentials(false);
+      const result = await getCredentialsByIssuer(wallet.address, contractAddress, CHAIN_ID);
+      if (!result.success) {
+        setIssuedCredentials([]);
+        return;
+      }
+      const withMetadata = await Promise.all(
+        result.credentials.map(async (c) => {
+          const m = await fetchMetadata(c.tokenURI);
+          return { ...c, metadata: m.success ? m.metadata : null };
+        })
+      );
+      setIssuedCredentials(withMetadata);
     } catch (err) {
       console.error("Load credentials error:", err);
+      setIssuedCredentials([]);
+    } finally {
       setLoadingCredentials(false);
     }
   };
@@ -328,7 +384,9 @@ export default function IssuePage() {
                 </p>
               </div>
 
-              {!wallet ? (
+              {isDemoUser ? (
+                <span className="chip chip-emerald">Demo Mode · Simulated issuance</span>
+              ) : !wallet ? (
                 <div className="flex flex-col items-end gap-2">
                   <button
                     onClick={handleConnect}
@@ -570,6 +628,38 @@ export default function IssuePage() {
                   )}
                 </button>
               </form>
+            </div>
+          )}
+
+          {/* On-chain issuances by this wallet */}
+          {wallet && isAuthorized && (
+            <div className="glass-card rounded-3xl p-6 mt-8">
+              <div className="flex items-center justify-between mb-4 gap-4">
+                <h2 className="text-lg font-semibold" style={{ color: "var(--text-primary)" }}>
+                  Recently issued by this wallet
+                </h2>
+                <button
+                  onClick={loadIssuedCredentials}
+                  disabled={loadingCredentials}
+                  className="btn-secondary px-4 py-2 rounded-lg text-sm"
+                >
+                  {loadingCredentials ? "Loading..." : "Refresh"}
+                </button>
+              </div>
+              {issuedCredentials.length === 0 ? (
+                <p className="text-sm" style={{ color: "var(--text-tertiary)" }}>
+                  No credentials found for this issuer on-chain yet.
+                </p>
+              ) : (
+                <ul className="space-y-2 text-sm">
+                  {issuedCredentials.slice(0, 10).map((c) => (
+                    <li key={c.tokenId} className="flex justify-between gap-4">
+                      <span>#{c.tokenId} · {c.metadata?.name || c.tokenURI}</span>
+                      <span>{c.isRevoked ? "Revoked" : c.isValid ? "Valid" : "Invalid"}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           )}
 

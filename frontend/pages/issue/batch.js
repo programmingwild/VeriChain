@@ -8,12 +8,18 @@ import { useRouter } from "next/router";
 import Head from "next/head";
 import Link from "next/link";
 import { useAuth, ROLES } from "../../context/AuthContext";
+import {
+  connectWallet, switchNetwork, issueCredential, uploadMetadata,
+  clearCredentialCache, getExplorerUrl, formatAddress,
+  CONTRACT_ADDRESS, CHAIN_ID,
+} from "../../utils/contract";
 import Header from "../../components/Header";
 import BackButton from "../../components/BackButton";
 
 export default function BatchIssuePage() {
   const router = useRouter();
-  const { user, isAuthenticated, loading } = useAuth();
+  const { user, isAuthenticated, loading, hasRole, isDemoUser } = useAuth();
+  const [error, setError] = useState("");
   const [step, setStep] = useState(1);
   const [recipients, setRecipients] = useState([
     { address: "", name: "", credentialTitle: "" },
@@ -29,10 +35,10 @@ export default function BatchIssuePage() {
   useEffect(() => {
     if (!loading && !isAuthenticated) {
       router.push("/login?redirect=/issue/batch");
-    } else if (!loading && user?.role !== ROLES.INSTITUTION && user?.role !== ROLES.ADMIN) {
+    } else if (!loading && !hasRole(ROLES.INSTITUTION)) {
       router.push("/dashboard");
     }
-  }, [loading, isAuthenticated, user, router]);
+  }, [loading, isAuthenticated, hasRole, router]);
 
   const addRecipient = () => {
     setRecipients([...recipients, { address: "", name: "", credentialTitle: "" }]);
@@ -70,19 +76,95 @@ export default function BatchIssuePage() {
   };
 
   const handleSubmit = async () => {
+    if (isSubmitting) return;
     setIsSubmitting(true);
-    
-    // Simulate batch issuance
-    await new Promise((resolve) => setTimeout(resolve, 2000));
-    
-    setResults({
-      success: recipients.filter((r) => r.address && r.credentialTitle).length,
-      failed: recipients.filter((r) => !r.address || !r.credentialTitle).length,
-      txHashes: recipients.map((_, i) => `0x${Math.random().toString(16).slice(2, 10)}...`),
-    });
-    
-    setIsSubmitting(false);
-    setStep(3);
+    setError("");
+
+    const isValidAddress = (address) => isDemoUser
+      ? Boolean(address)
+      : /^0x[a-fA-F0-9]{40}$/.test(address);
+    const valid = recipients.filter((r) => isValidAddress(r.address) && r.credentialTitle.trim());
+    const invalidCount = recipients.length - valid.length;
+
+    try {
+      if (isDemoUser) {
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        const issuedAt = new Date().toISOString();
+        const records = valid.map((r, i) => ({
+          tokenId: 100000 + (Date.now() % 100000) + i,
+          txHash: `0xDEMO${Math.random().toString(16).slice(2, 10)}`,
+          recipient: r.address,
+          recipientName: r.name || "Demo Recipient",
+          credentialType: commonSettings.credentialType,
+          achievementName: r.credentialTitle,
+          achievementDescription: commonSettings.metadata || "",
+          issuer: user?.displayName || "Demo Institution",
+          issuedAt,
+          hasPrivateData: false,
+          isDemo: true,
+        }));
+        const existing = JSON.parse(localStorage.getItem("demo_credentials") || "[]");
+        localStorage.setItem("demo_credentials", JSON.stringify([...existing, ...records]));
+        setResults({
+          success: records.length, failed: invalidCount, isDemo: true,
+          txHashes: records.map((r) => r.txHash),
+          tokenIds: records.map((r) => r.tokenId), errors: [],
+        });
+        setStep(3);
+        return;
+      }
+
+      if (!CONTRACT_ADDRESS) throw new Error("Contract address not configured");
+      const walletData = await connectWallet();
+      let signer = walletData.signer;
+      if (walletData.chainId !== CHAIN_ID) {
+        await switchNetwork(CHAIN_ID);
+        signer = (await connectWallet()).signer;
+      }
+      const signerAddress = await signer.getAddress();
+
+      const txHashes = [], tokenIds = [], errors = [];
+      for (const r of valid) {
+        try {
+          let additionalData = {};
+          try {
+            additionalData = commonSettings.metadata ? JSON.parse(commonSettings.metadata) : {};
+          } catch {
+            additionalData = { note: commonSettings.metadata };
+          }
+          const ipfs = await uploadMetadata({
+            name: r.credentialTitle,
+            description: `${r.credentialTitle} issued by ${user?.displayName || formatAddress(signerAddress)}`,
+            credentialType: commonSettings.credentialType,
+            issuingInstitution: user?.displayName || formatAddress(signerAddress),
+            institutionWallet: signerAddress,
+            recipientWallet: r.address,
+            recipientName: r.name,
+            issueDate: new Date().toISOString(),
+            expirationDate: commonSettings.expirationDate || null,
+            additionalData,
+          }, signer);
+          if (!ipfs.success) throw new Error(ipfs.error || "Metadata upload failed");
+
+          const issued = await issueCredential(signer, r.address, ipfs.ipfsUri, CONTRACT_ADDRESS);
+          if (!issued.success) throw new Error(issued.error || "Issuance failed");
+          txHashes.push(issued.transactionHash);
+          tokenIds.push(issued.tokenId);
+        } catch (err) {
+          errors.push(`${r.address}: ${err.message || "failed"}`);
+        }
+      }
+      clearCredentialCache();
+      setResults({
+        success: txHashes.length, failed: invalidCount + errors.length,
+        isDemo: false, txHashes, tokenIds, errors,
+      });
+      setStep(3);
+    } catch (err) {
+      setError(err.message || "Batch issuance failed");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   if (loading || !isAuthenticated) {
@@ -236,6 +318,7 @@ export default function BatchIssuePage() {
               <p className="mb-6" style={{ color: 'var(--text-secondary)' }}>
                 These settings will be applied to all {recipients.filter((r) => r.address).length} credentials
               </p>
+              {error && <div className="alert alert-error mb-6"><span>{error}</span></div>}
 
               <div className="space-y-4 mb-6">
                 <div>
@@ -322,10 +405,35 @@ export default function BatchIssuePage() {
             <div className="glass-card rounded-lg p-6 text-center">
               <div className="text-5xl mb-4">🎉</div>
               <h2 className="text-2xl font-semibold mb-2" style={{ color: 'var(--text-primary)' }}>Batch Issue Complete!</h2>
-              <p className="mb-6" style={{ color: 'var(--text-secondary)' }}>
+              <p className="mb-2" style={{ color: 'var(--text-secondary)' }}>
                 Successfully issued {results.success} credential{results.success !== 1 ? "s" : ""}
                 {results.failed > 0 && ` (${results.failed} failed)`}
               </p>
+              <p className="text-xs mb-6" style={{ color: 'var(--text-tertiary)' }}>
+                {results.isDemo
+                  ? "Demo simulation — no on-chain transactions were sent."
+                  : "On-chain issuance."}
+              </p>
+
+              {results.txHashes?.length > 0 && (
+                <div className="text-left mb-6 space-y-1">
+                  {results.txHashes.map((hash, i) => {
+                    const explorer = results.isDemo ? null : getExplorerUrl(hash, CHAIN_ID);
+                    return (
+                      <p key={i} className="font-mono text-xs break-all" style={{ color: 'var(--text-tertiary)' }}>
+                        #{results.tokenIds?.[i] ?? "?"} · {explorer
+                          ? <a href={explorer} target="_blank" rel="noreferrer">{formatAddress(hash)}</a>
+                          : hash}
+                      </p>
+                    );
+                  })}
+                </div>
+              )}
+              {results.errors?.length > 0 && (
+                <div className="alert alert-error text-left mb-6">
+                  <div>{results.errors.map((msg, i) => <p key={i} className="text-xs">{msg}</p>)}</div>
+                </div>
+              )}
 
               <div className="grid md:grid-cols-2 gap-4 mb-8">
                 <div className="glass-card p-4 rounded-lg">
