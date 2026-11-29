@@ -17,11 +17,16 @@ VeriChain is a decentralized credential verification system where authorized ins
 | **Hybrid (Inco FHE) Contract** | `0x712516e61C8B383dF4A63CFe83d7701Bce54B03e` (Shardeum Testnet)   |
 | **Chain ID**                | `8119` (Shardeum Testnet Mezame)                                      |
 | **Shardeum Testnet RPC**    | `https://api-mezame.shardeum.org`                                     |
-| **Inco FHE Enabled**        | `true` (set in `.env.local`)                                          |
-| **Pinata API Key**          | `d9dc0514c9f559e4af0d`                                                |
-| **Pinata Secret Key**       | `1d07fb832b29f9a42a844b740142d2277b565f0ed80c35ee3f8b49b904612aca`   |
+| **Inco FHE**                | `false` on Shardeum (locally simulated); real FHE requires Base Sepolia |
+| **Pinata credentials**      | Server-only via `PINATA_JWT` or `PINATA_API_KEY` + `PINATA_SECRET_KEY` |
 
-> **Note:** Update contract addresses, chain IDs, and API keys in `frontend/.env.local` as needed after deployment.
+> **Note:** Never commit Pinata keys or other secrets. Set them in
+> `frontend/.env.local` locally and in the Vercel dashboard for deployments.
+> The credentials previously shown in this file must be considered exposed and
+> should be rotated in Pinata.
+
+See [docs/PROOF_OF_WORK.md](docs/PROOF_OF_WORK.md) for verifiable evidence and
+resumé-ready details.
 
 ---
 
