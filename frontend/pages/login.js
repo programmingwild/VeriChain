@@ -14,7 +14,7 @@ import Icon from "../components/Icon";
 export default function LoginPage() {
   const router = useRouter();
   const {
-    login, isAuthenticated, loading: authLoading, error: authError, user,
+    login, isAuthenticated, loading: authLoading, error: authError, user, logout,
     demoMode, toggleDemoMode, demoLogin,
   } = useAuth();
 
@@ -66,12 +66,6 @@ export default function LoginPage() {
     if (role === ROLES.HOLDER) return "/holder";
     return "/dashboard";
   };
-
-  useEffect(() => {
-    if (isAuthenticated && mounted && user?.role) {
-      router.push(router.query.redirect || (user.role === ROLES.HOLDER ? "/holder" : "/dashboard"));
-    }
-  }, [isAuthenticated, mounted, user?.role, router.query.redirect]);
 
   const handleLogin = async () => {
     if (!selectedRole) { setError("Please select your role"); return; }
@@ -147,6 +141,25 @@ export default function LoginPage() {
         <main className="relative z-10 w-full lg:w-1/2 flex items-center justify-center px-6 py-14 bg-card lg:border-l-0">
           <div className="w-full max-w-[430px] animate-fade-in-up">
             <div className="lg:hidden mb-10"><Brand size="md" /></div>
+
+            {isAuthenticated && (
+              <div className="mb-8 border border-brass/50 bg-brass/5 p-4">
+                <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
+                  You're signed in as <strong className="text-ink">{user?.displayName}</strong>.
+                </p>
+                <div className="flex flex-wrap gap-3 mt-3">
+                  <Link
+                    href={user?.role === ROLES.HOLDER ? "/holder" : "/dashboard"}
+                    className="btn-primary !px-4 !py-2 !text-xs"
+                  >
+                    Continue <Icon name="arrowRight" size={14} />
+                  </Link>
+                  <button onClick={logout} className="btn-secondary !px-4 !py-2 !text-xs">
+                    Sign out
+                  </button>
+                </div>
+              </div>
+            )}
 
             <div className="flex items-baseline justify-between mb-3">
               <h2 className="display text-4xl">Choose your role</h2>

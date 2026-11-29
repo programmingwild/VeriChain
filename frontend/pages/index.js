@@ -3,11 +3,8 @@
  * "The Archive": editorial, paper-and-ink brand experience.
  */
 
-import { useEffect } from "react";
-import { useRouter } from "next/router";
 import Head from "next/head";
 import Link from "next/link";
-import { useAuth, ROLES } from "../context/AuthContext";
 import Brand from "../components/Brand";
 import Icon from "../components/Icon";
 import Reveal from "../components/Reveal";
@@ -108,17 +105,8 @@ function CredentialSpecimen() {
 }
 
 export default function LandingPage() {
-  const router = useRouter();
-  const { isAuthenticated, loading, user } = useAuth();
-
-  useEffect(() => {
-    if (loading) return;
-    if (isAuthenticated) {
-      const privileged = user?.role === ROLES.ADMIN || user?.role === ROLES.INSTITUTION;
-      router.replace(privileged ? "/dashboard" : "/holder");
-    }
-  }, [isAuthenticated, loading, user, router]);
-
+  // The landing page is public and never auto-redirects. Even a restored
+  // session must not trap visitors in /dashboard or /holder.
   return (
     <>
       <Head>

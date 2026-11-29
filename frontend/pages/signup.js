@@ -24,9 +24,6 @@ export default function SignupPage() {
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => setMounted(true), []);
-  useEffect(() => {
-    if (isAuthenticated && mounted) router.push("/dashboard");
-  }, [isAuthenticated, mounted, router]);
 
   const handleInputChange = (e) => {
     const { name, value, type, checked } = e.target;
