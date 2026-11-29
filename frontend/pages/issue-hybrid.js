@@ -72,9 +72,8 @@ export default function IssueHybrid() {
   }, []);
 
   // Contract address (hybrid version)
-  const contractAddress = process.env.NEXT_PUBLIC_HYBRID_CONTRACT_ADDRESS || 
-                          process.env.NEXT_PUBLIC_CONTRACT_ADDRESS ||
-                          '0x5FbDB2315678afecb367f032d93F642f64180aa3';
+  const contractAddress = process.env.NEXT_PUBLIC_HYBRID_CONTRACT_ADDRESS ||
+                          '0x712516e61C8B383dF4A63CFe83d7701Bce54B03e';
 
   // Credential type options
   const credentialTypes = [

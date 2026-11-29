@@ -93,7 +93,9 @@ export const NETWORKS = {
 };
 
 // Default contract address (update after deployment)
-export const CONTRACT_ADDRESS = process.env.NEXT_PUBLIC_CONTRACT_ADDRESS || "";
+// Public deployed addresses are safe defaults; Vercel env vars can override them.
+export const CONTRACT_ADDRESS = process.env.NEXT_PUBLIC_CONTRACT_ADDRESS
+  || "0x8464135c8F25Da09e49BC8782676a84730C318bC";
 export const CHAIN_ID = parseInt(process.env.NEXT_PUBLIC_CHAIN_ID || "8119"); // Shardeum Testnet (Mezame)
 
 // API URL - use relative paths for Vercel compatibility, or full URL for local backend
