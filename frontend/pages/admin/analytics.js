@@ -38,22 +38,11 @@ export default function AnalyticsPage() {
     );
   }
 
-  const recentActivity = [
-    { action: "Credential Issued", institution: "MIT", time: "2 min ago", type: "issue" },
-    { action: "Institution Authorized", institution: "Yale University", time: "15 min ago", type: "auth" },
-    { action: "Credential Verified", institution: "Stanford", time: "32 min ago", type: "verify" },
-    { action: "Credential Revoked", institution: "Harvard", time: "1 hour ago", type: "revoke" },
-    { action: "Batch Issue (25)", institution: "MIT", time: "2 hours ago", type: "issue" },
-    { action: "Credential Verified", institution: "MIT", time: "3 hours ago", type: "verify" },
-  ];
+  const recentActivity = [];
 
-  const topInstitutions = [
-    { name: "MIT", credentials: 156, percentage: 33 },
-    { name: "Stanford University", credentials: 89, percentage: 19 },
-    { name: "Harvard University", credentials: 78, percentage: 16 },
-    { name: "Yale University", credentials: 65, percentage: 14 },
-    { name: "Princeton University", credentials: 45, percentage: 9 },
-  ];
+  // Demo-only illustrative data. Real analytics are read from the dashboard
+  // on-chain activity feed; this page intentionally shows no fabricated rows.
+  const topInstitutions = [];
 
   return (
     <>
@@ -179,6 +168,11 @@ export default function AnalyticsPage() {
                 <h2 className="text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>Top Institutions</h2>
               </div>
               <div className="p-6 space-y-4">
+                {topInstitutions.length === 0 && (
+                  <p className="text-sm" style={{ color: 'var(--text-tertiary)' }}>
+                    No per-institution analytics are aggregated yet. Issued credentials and events appear on the dashboard.
+                  </p>
+                )}
                 {topInstitutions.map((inst, idx) => (
                   <div key={inst.name}>
                     <div className="flex items-center justify-between mb-1.5">
@@ -205,6 +199,11 @@ export default function AnalyticsPage() {
                 <h2 className="text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>Recent Activity</h2>
               </div>
               <div style={{ borderTop: '1px solid var(--acrylic-border)' }}>
+                {recentActivity.length === 0 && (
+                  <p className="px-6 py-5 text-sm" style={{ color: 'var(--text-tertiary)' }}>
+                    No activity to display. Live contract events appear on the dashboard.
+                  </p>
+                )}
                 {recentActivity.map((activity, idx) => (
                   <div key={idx} className="px-6 py-3 flex items-center gap-4" style={{ borderBottom: '1px solid var(--acrylic-border)' }}>
                     <div

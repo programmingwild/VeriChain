@@ -5,7 +5,7 @@
  * Supports both public-only and hybrid (public + private) credentials.
  */
 
-import { useState, useEffect, useRef, lazy, Suspense } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { ethers } from 'ethers';
 import Head from 'next/head';
 import dynamic from 'next/dynamic';

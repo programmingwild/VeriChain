@@ -203,10 +203,12 @@ export async function generateCertificatePDF(credential) {
   const tokenId = credential.tokenId || credential.id || 'N/A';
   pdf.text(`Token ID: #${tokenId}`, 20, pageHeight - 38);
   
-  const contractAddr = credential.contractAddress || '0x5fbdb...180aa3';
-  pdf.text(`Contract: ${contractAddr.slice(0, 10)}...${contractAddr.slice(-6)}`, 20, pageHeight - 32);
-  
-  pdf.text('Network: Ethereum', 20, pageHeight - 26);
+  const contractAddr = credential.contractAddress || process.env.NEXT_PUBLIC_CONTRACT_ADDRESS || '';
+  if (contractAddr) {
+    pdf.text(`Contract: ${contractAddr.slice(0, 10)}...${contractAddr.slice(-6)}`, 20, pageHeight - 32);
+  }
+  const networkName = credential.network || (process.env.NEXT_PUBLIC_CHAIN_ID === '8119' ? 'Shardeum Testnet' : 'VeriChain Network');
+  pdf.text(`Network: ${networkName}`, 20, pageHeight - 26);
 
   // Signature line
   pdf.setDrawColor(...colors.secondary);

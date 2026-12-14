@@ -21,7 +21,10 @@ import {
 
 export default function VerifyCredential() {
   const router = useRouter();
-  const { tokenId, autoDownload } = router.query;
+  const tokenId = Array.isArray(router.query.tokenId) ? router.query.tokenId[0] : router.query.tokenId;
+  const autoDownload = Array.isArray(router.query.autoDownload)
+    ? router.query.autoDownload[0]
+    : router.query.autoDownload;
   
   const [credential, setCredential] = useState(null);
   const [loading, setLoading] = useState(true);

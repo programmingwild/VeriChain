@@ -56,6 +56,7 @@ export default function BackButton({ fallbackPath = "/dashboard", label = "Back"
     <button
       onClick={handleBack}
       className="inline-flex items-center gap-2 px-3 py-2 rounded-lg transition-normal text-sm"
+      title={canGoBack ? "Go back to the previous page" : `Go to ${fallbackPath}`}
       style={{ 
         background: 'var(--bg-tertiary)', 
         color: 'var(--text-secondary)',

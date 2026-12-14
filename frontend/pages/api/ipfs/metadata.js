@@ -4,7 +4,9 @@
  * Requires a single-use, address-bound signature from the issuing institution.
  */
 
+import { ethers } from "ethers";
 import { createCredentialMetadata, uploadMetadataToIPFS } from "../../../utils/ipfs";
+import { checkInstitutionStatus } from "../../../utils/contract";
 import { verifySignedRequest } from "../../../utils/serverAuth";
 import { putLocalMetadata } from "../../../utils/localIpfsStore";
 import { rateLimit, rejectRateLimited } from "../../../utils/rateLimit";
@@ -32,6 +34,17 @@ export default async function handler(req, res) {
         error: "Missing required fields: name, credentialType, issuingInstitution, recipientWallet",
       });
     }
+    if (!ethers.isAddress(recipientWallet)) {
+      return res.status(400).json({ success: false, error: "Invalid recipientWallet" });
+    }
+    if (institutionWallet && !ethers.isAddress(institutionWallet)) {
+      return res.status(400).json({ success: false, error: "Invalid institutionWallet" });
+    }
+    for (const value of [issueDate, expirationDate]) {
+      if (value && Number.isNaN(Date.parse(String(value)))) {
+        return res.status(400).json({ success: false, error: "Invalid date field" });
+      }
+    }
     if (additionalData !== undefined &&
         (typeof additionalData !== "object" || additionalData === null ||
          Array.isArray(additionalData) || JSON.stringify(additionalData).length > 4096)) {
@@ -41,18 +54,31 @@ export default async function handler(req, res) {
     if (!DEMO_UPLOAD) {
       const auth = verifySignedRequest(req.body, "ipfs-upload", "institutionWallet");
       if (!auth.ok) return res.status(401).json({ success: false, error: auth.error });
+
+      // Control of a wallet is not the same as authority to issue. In
+      // production, confirm the signer is an authorized institution on-chain.
+      if (process.env.NODE_ENV === "production") {
+        const status = await checkInstitutionStatus(auth.claims.address);
+        if (!status.success || (!status.isAuthorized && !status.isOwner)) {
+          return res.status(403).json({
+            success: false,
+            error: "Signer is not an authorized institution",
+          });
+        }
+      }
     }
 
+    const text = (value, max) => (value == null ? "" : String(value).slice(0, max));
     const metadata = createCredentialMetadata({
-      name: String(name).slice(0, 200),
-      description: description ? String(description).slice(0, 2000)
-        : `${credentialType} issued by ${issuingInstitution}`,
-      image: image || "",
-      credentialType,
-      issuingInstitution,
+      name: text(name, 200),
+      description: description ? text(description, 2000)
+        : `${text(credentialType, 80)} issued by ${text(issuingInstitution, 160)}`,
+      image: text(image, 500),
+      credentialType: text(credentialType, 80),
+      issuingInstitution: text(issuingInstitution, 160),
       institutionWallet: institutionWallet || "",
       recipientWallet,
-      recipientName,
+      recipientName: text(recipientName, 160),
       issueDate,
       expirationDate,
       additionalData,

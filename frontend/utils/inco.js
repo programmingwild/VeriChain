@@ -195,7 +195,8 @@ async function decryptWithInco(handles, walletClient = null) {
 
   // Extract plaintext values
   const plaintexts = results.map(result => ({
-    value: result.plaintext.value,
+    // Inco 0.7.x returns the plaintext value directly, not `{ value }`.
+    value: result.plaintext?.value !== undefined ? result.plaintext.value : result.plaintext,
     handle: result.handle,
   }));
 
@@ -209,12 +210,26 @@ async function decryptWithInco(handles, walletClient = null) {
 // Simulated handles are stored locally so demo private data can be decrypted
 // in the same browser. Real FHE handles are never stored here.
 const SIMULATED_HANDLE_KEY = 'verichain_simulated_handles';
+const SIMULATED_HANDLE_MAX = 200;
+const SIMULATED_HANDLE_TTL = 7 * 24 * 60 * 60 * 1000;
 const simulatedHandleFallback = new Map();
+
+function pruneHandles(store) {
+  const now = Date.now();
+  for (const [key, record] of Object.entries(store)) {
+    if (!record || now - record.createdAt > SIMULATED_HANDLE_TTL) delete store[key];
+  }
+  const keys = Object.keys(store);
+  if (keys.length > SIMULATED_HANDLE_MAX) {
+    for (const key of keys.slice(0, keys.length - SIMULATED_HANDLE_MAX)) delete store[key];
+  }
+  return store;
+}
 
 function readSimulatedHandles() {
   if (typeof window === 'undefined') return {};
   try {
-    return JSON.parse(localStorage.getItem(SIMULATED_HANDLE_KEY) || '{}');
+    return pruneHandles(JSON.parse(localStorage.getItem(SIMULATED_HANDLE_KEY) || '{}'));
   } catch {
     return {};
   }
@@ -228,11 +243,14 @@ function persistSimulatedHandle(handle, value, options = {}) {
     createdAt: Date.now(),
   };
   simulatedHandleFallback.set(handle, record);
+  if (simulatedHandleFallback.size > SIMULATED_HANDLE_MAX) {
+    simulatedHandleFallback.delete(simulatedHandleFallback.keys().next().value);
+  }
   if (typeof window === 'undefined') return;
   try {
     const store = readSimulatedHandles();
     store[handle] = record;
-    localStorage.setItem(SIMULATED_HANDLE_KEY, JSON.stringify(store));
+    localStorage.setItem(SIMULATED_HANDLE_KEY, JSON.stringify(pruneHandles(store)));
   } catch (err) {
     console.warn('[Inco] Could not persist simulated handle:', err.message);
   }

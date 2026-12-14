@@ -8,7 +8,7 @@
  */
 
 import { useState, useEffect, useRef } from 'react';
-import { useVeriChainEncryption, truncateHash, getExplorerUrl } from '../utils/inco';
+import { useVeriChainEncryption, truncateHash } from '../utils/inco';
 
 export default function EncryptedCredentialInput({
   onEncrypted,

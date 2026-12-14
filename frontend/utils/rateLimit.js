@@ -6,18 +6,28 @@
  * protects each instance.
  */
 const buckets = new Map();
+const MAX_BUCKETS = 10_000;
 
 function clientKey(req) {
-  const forwarded = req.headers["x-forwarded-for"];
-  const ip = typeof forwarded === "string"
-    ? forwarded.split(",")[0].trim()
-    : req.socket?.remoteAddress || "unknown";
-  return ip;
+  // X-Forwarded-For is spoofable unless we know a trusted proxy set it.
+  if (process.env.TRUST_PROXY === "true") {
+    const hops = String(req.headers["x-forwarded-for"] || "")
+      .split(",")
+      .map((value) => value.trim())
+      .filter(Boolean);
+    const index = hops.length - Number(process.env.TRUST_PROXY_HOPS || 1);
+    if (index >= 0 && hops[index]) return hops[index];
+  }
+  return req.socket?.remoteAddress || "unknown";
 }
 
 function cleanup(now) {
   for (const [key, bucket] of buckets) {
     if (bucket.resetAt <= now) buckets.delete(key);
+  }
+  // Bound memory even when keys keep changing before they expire.
+  while (buckets.size > MAX_BUCKETS) {
+    buckets.delete(buckets.keys().next().value);
   }
 }
 

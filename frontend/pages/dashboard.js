@@ -7,7 +7,7 @@ import { useRouter } from "next/router";
 import Head from "next/head";
 import Link from "next/link";
 import { useAuth, ROLES } from "../context/AuthContext";
-import { getContractActivity, getExplorerUrl, CHAIN_ID } from "../utils/contract";
+import { getContractActivity, getExplorerUrl, getNetworkConfig, CHAIN_ID } from "../utils/contract";
 import Header from "../components/Header";
 import Icon from "../components/Icon";
 
@@ -40,41 +40,18 @@ export default function DashboardPage() {
     } catch { /* keep zero state */ }
   }, [user?.role]);
 
-  if (loading || !isAuthenticated) {
-    return <div className="min-h-screen flex items-center justify-center animated-bg"><div className="glass-card p-10"><div className="loading-spinner mx-auto" /></div></div>;
-  }
-
-  const quickActions = {
-    [ROLES.ADMIN]: [
-      { title: "Manage institutions", icon: "building", href: "/admin/institutions" },
-      { title: "System settings", icon: "settings", href: "/admin/settings" },
-      { title: "View analytics", icon: "chart", href: "/admin/analytics" },
-      { title: "Issue credentials", icon: "file", href: "/issue" },
-    ],
-    [ROLES.INSTITUTION]: [
-      { title: "Issue credential", icon: "file", href: "/issue" },
-      { title: "View issued", icon: "layers", href: "/credentials/issued" },
-      { title: "Batch issue", icon: "users", href: "/issue/batch" },
-      { title: "Private issue", icon: "lock", href: "/issue-hybrid" },
-    ],
-    [ROLES.HOLDER]: [
-      { title: "My credentials", icon: "graduation", href: "/credentials" },
-      { title: "Verify credential", icon: "shieldCheck", href: "/verify" },
-      { title: "Share profile", icon: "share", href: "/profile/share" },
-      { title: "Settings", icon: "settings", href: "/settings" },
-    ],
-  };
-
   // Demo sessions show sample activity; real sessions read contract events.
+  // This effect must be declared before the early return (Rules of Hooks).
   useEffect(() => {
+    if (loading || !isAuthenticated || !user?.address) return;
     const demoFeed = [
       { action: "Demo credential issued", time: "Simulated locally", icon: "file" },
       { action: "Demo mode active", time: "No on-chain transaction", icon: "sparkles" },
     ];
     setActivity(demoFeed);
     setActivitySource("demo");
+    if (isDemoUser) return;
 
-    if (loading || !user?.address || isDemoUser) return;
     let cancelled = false;
     (async () => {
       const result = await getContractActivity({
@@ -104,7 +81,32 @@ export default function DashboardPage() {
       setActivitySource("chain");
     })();
     return () => { cancelled = true; };
-  }, [loading, isDemoUser, hasRole, user?.address, user?.role]);
+  }, [loading, isAuthenticated, isDemoUser, hasRole, user?.address, user?.role]);
+
+  if (loading || !isAuthenticated) {
+    return <div className="min-h-screen flex items-center justify-center animated-bg"><div className="glass-card p-10"><div className="loading-spinner mx-auto" /></div></div>;
+  }
+
+  const quickActions = {
+    [ROLES.ADMIN]: [
+      { title: "Manage institutions", icon: "building", href: "/admin/institutions" },
+      { title: "System settings", icon: "settings", href: "/admin/settings" },
+      { title: "View analytics", icon: "chart", href: "/admin/analytics" },
+      { title: "Issue credentials", icon: "file", href: "/issue" },
+    ],
+    [ROLES.INSTITUTION]: [
+      { title: "Issue credential", icon: "file", href: "/issue" },
+      { title: "View issued", icon: "layers", href: "/credentials/issued" },
+      { title: "Batch issue", icon: "users", href: "/issue/batch" },
+      { title: "Private issue", icon: "lock", href: "/issue-hybrid" },
+    ],
+    [ROLES.HOLDER]: [
+      { title: "My credentials", icon: "graduation", href: "/credentials" },
+      { title: "Verify credential", icon: "shieldCheck", href: "/verify" },
+      { title: "Share profile", icon: "share", href: "/profile/share" },
+      { title: "Settings", icon: "settings", href: "/settings" },
+    ],
+  };
 
   const actions = quickActions[user?.role] || quickActions[ROLES.HOLDER];
   const roleLabel = user?.role === ROLES.INSTITUTION ? "Institution" : user?.role === ROLES.ADMIN ? "Administrator" : "Credential Holder";
@@ -137,7 +139,7 @@ export default function DashboardPage() {
                   <p className="text-[9px] uppercase tracking-[0.2em]" style={{ color: "var(--text-tertiary)" }}>Connected wallet</p>
                   <p className="mono text-xs mt-1.5">{user?.address?.slice(0, 12)}...{user?.address?.slice(-6)}</p>
                 </div>
-                <span className="chip chip-emerald"><span className="w-1 h-1 bg-current rotate-45 animate-pulse-slow" /> Shardeum · Chain 8119</span>
+                <span className="chip chip-emerald"><span className="w-1 h-1 bg-current rotate-45 animate-pulse-slow" /> {getNetworkConfig(CHAIN_ID).name} · Chain {CHAIN_ID}</span>
               </div>
             </div>
           </div>
@@ -148,7 +150,7 @@ export default function DashboardPage() {
               { label: "Total credentials", value: stats.credentials, hint: "In your archive" },
               { label: hasRole(ROLES.INSTITUTION) ? "Issued by you" : "Received", value: stats.issued, hint: "Lifetime" },
               { label: "Active credentials", value: stats.verified, hint: "Not revoked" },
-              { label: "Network", value: "8119", hint: "Shardeum testnet" },
+              { label: "Network", value: String(CHAIN_ID), hint: getNetworkConfig(CHAIN_ID).name },
             ].map((stat, index) => (
               <div key={stat.label} className="p-6 md:p-7 border-r border-b border-ink/15 animate-fade-in-up" style={{ animationDelay: `${index * 80}ms` }}>
                 <p className="text-[9px] uppercase tracking-[0.2em]" style={{ color: "var(--text-tertiary)" }}>{stat.label}</p>

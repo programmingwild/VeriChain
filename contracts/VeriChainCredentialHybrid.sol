@@ -111,6 +111,7 @@ contract VeriChainCredentialHybrid is ERC721, ERC721URIStorage, Ownable {
     error AccessExpired();
     error CredentialNotFound();
     error CredentialAlreadyRevoked();
+    error InvalidAddress();
     error OnlyIssuerCanRevoke();
 
     // ============ Constructor ============
@@ -139,6 +140,7 @@ contract VeriChainCredentialHybrid is ERC721, ERC721URIStorage, Ownable {
     // ============ Institution Management ============
 
     function authorizeInstitution(address institution) external onlyOwner {
+        if (institution == address(0)) revert InvalidAddress();
         authorizedInstitutions[institution] = true;
         emit InstitutionAuthorized(institution);
     }

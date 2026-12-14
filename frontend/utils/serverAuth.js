@@ -6,6 +6,7 @@ import crypto from "crypto";
 import { ethers } from "ethers";
 
 const TOKEN_TTL_MS = 5 * 60 * 1000;
+const USED_NONCE_MAX = 5000;
 const usedNonces = new Map(); // nonceId -> expiry (per process)
 
 // Dev fallback only. Production must set AUTH_NONCE_SECRET.
@@ -34,6 +35,9 @@ export function normalizeAddress(address) {
 function cleanupUsed() {
   const now = Date.now();
   for (const [id, exp] of usedNonces) if (exp <= now) usedNonces.delete(id);
+  while (usedNonces.size > USED_NONCE_MAX) {
+    usedNonces.delete(usedNonces.keys().next().value);
+  }
 }
 
 function buildMessage(c) {
@@ -68,6 +72,7 @@ export function createNonce({ address, purpose = "authenticate", ttlMs = TOKEN_T
 }
 
 export function verifyNonceToken(token, { address, purpose } = {}) {
+  cleanupUsed();
   if (typeof token !== "string") return { ok: false, error: "Missing nonce token" };
   const parts = token.split(".");
   if (parts.length !== 2 || !parts[0] || !parts[1]) {

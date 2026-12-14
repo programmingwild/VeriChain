@@ -12,7 +12,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import Head from "next/head";
 import Link from "next/link";
-import { useRouter } from "next/router";
 import { useAuth } from "../context/AuthContext";
 import {
   connectWallet,
@@ -25,7 +24,6 @@ import {
   isMetaMaskInstalled,
   switchNetwork,
   getContract,
-  clearCredentialCache,
 } from "../utils/contract";
 import CredentialCard from "../components/CredentialCard";
 import BackButton from "../components/BackButton";
@@ -33,7 +31,6 @@ import Brand from "../components/Brand";
 import Icon from "../components/Icon";
 
 export default function HolderPortal() {
-  const router = useRouter();
   const { isDemoUser, user } = useAuth();
   const [walletAddress, setWalletAddress] = useState(null);
   const [connecting, setConnecting] = useState(false);
@@ -213,49 +210,39 @@ export default function HolderPortal() {
   useEffect(() => {
     if (!walletAddress || !mounted || isDemoUser) return;
 
-    let contract;
+    let contract = null;
     let isSubscribed = true;
 
-    const setupEventListeners = async () => {
-      try {
-        contract = await getContract(CONTRACT_ADDRESS, CHAIN_ID);
-        if (!contract) return;
-
-        // Listen for new credentials issued to this wallet
-        const handleCredentialIssued = (tokenId, holder, issuer, event) => {
-          if (isSubscribed && holder.toLowerCase() === walletAddress.toLowerCase()) {
-            console.log("🆕 New credential issued to you:", tokenId.toString());
-            fetchCredentialsFromBlockchain();
-          }
-        };
-
-        // Listen for credential revocations
-        const handleCredentialRevoked = (tokenId, event) => {
-          if (isSubscribed) {
-            console.log("⚠️ Credential revoked:", tokenId.toString());
-            fetchCredentialsFromBlockchain();
-          }
-        };
-
-        contract.on("CredentialIssued", handleCredentialIssued);
-        contract.on("CredentialRevoked", handleCredentialRevoked);
-
-        return () => {
-          isSubscribed = false;
-          if (contract) {
-            contract.off("CredentialIssued", handleCredentialIssued);
-            contract.off("CredentialRevoked", handleCredentialRevoked);
-          }
-        };
-      } catch (err) {
-        console.error("Event listener setup error:", err);
+    const handleCredentialIssued = (tokenId, holder) => {
+      if (isSubscribed && String(holder).toLowerCase() === walletAddress.toLowerCase()) {
+        console.log("🆕 New credential issued to you:", tokenId.toString());
+        fetchCredentialsFromBlockchain();
+      }
+    };
+    const handleCredentialRevoked = (tokenId) => {
+      if (isSubscribed) {
+        console.log("⚠️ Credential revoked:", tokenId.toString());
+        fetchCredentialsFromBlockchain();
       }
     };
 
-    setupEventListeners();
+    (async () => {
+      try {
+        contract = await getContract(CONTRACT_ADDRESS, CHAIN_ID);
+        if (!contract || !isSubscribed) return;
+        contract.on("CredentialIssued", handleCredentialIssued);
+        contract.on("CredentialRevoked", handleCredentialRevoked);
+      } catch (err) {
+        console.error("Event listener setup error:", err);
+      }
+    })();
 
     return () => {
       isSubscribed = false;
+      if (contract) {
+        contract.off("CredentialIssued", handleCredentialIssued);
+        contract.off("CredentialRevoked", handleCredentialRevoked);
+      }
     };
   }, [walletAddress, mounted, isDemoUser, fetchCredentialsFromBlockchain]);
 

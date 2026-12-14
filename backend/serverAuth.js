@@ -5,7 +5,16 @@ const crypto = require("crypto");
 const { ethers } = require("ethers");
 
 const TOKEN_TTL_MS = 5 * 60 * 1000;
+const USED_NONCE_MAX = 5000;
 const usedNonces = new Map();
+
+function cleanupUsed() {
+  const now = Date.now();
+  for (const [id, exp] of usedNonces) if (exp <= now) usedNonces.delete(id);
+  while (usedNonces.size > USED_NONCE_MAX) {
+    usedNonces.delete(usedNonces.keys().next().value);
+  }
+}
 let devSecret = null;
 
 function getSecret() {
@@ -49,6 +58,7 @@ function createNonce({ address, purpose = "authenticate", ttlMs = TOKEN_TTL_MS }
   return { token, message, nonce: message, nonceId: claims.nonceId, issuedAt: claims.iat, expiresAt: claims.exp };
 }
 function verifyNonceToken(token, { address, purpose } = {}) {
+  cleanupUsed();
   if (typeof token !== "string") return { ok: false, error: "Missing nonce token" };
   const parts = token.split(".");
   if (parts.length !== 2) return { ok: false, error: "Malformed nonce token" };
@@ -86,7 +96,7 @@ function verifySignedRequest(body, purpose, addressField) {
     }
   } catch { return { ok: false, error: "Invalid signature" }; }
   const exp = auth.claims.exp;
-  for (const [id, value] of usedNonces) if (value <= Date.now()) usedNonces.delete(id);
+  cleanupUsed();
   if (usedNonces.has(auth.claims.nonceId)) return { ok: false, error: "Nonce already used" };
   usedNonces.set(auth.claims.nonceId, exp);
   return { ok: true, claims: auth.claims };

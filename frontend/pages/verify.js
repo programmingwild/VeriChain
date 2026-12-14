@@ -6,6 +6,7 @@ import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/router";
 import Head from "next/head";
 import Link from "next/link";
+import { ethers } from "ethers";
 import {
   verifyCredential, getCredentialsByWallet, fetchMetadata, formatAddress,
   batchVerifyCredentials, getNetworkConfig, CONTRACT_ADDRESS, CHAIN_ID,
@@ -30,24 +31,39 @@ export default function VerifyPage() {
   const isProcessingRef = useRef(false);
 
   useEffect(() => {
-    const { tokenId, wallet, contract } = router.query;
-    if (contract) setContractAddress(contract);
+    const scalar = (value) => (Array.isArray(value) ? value[0] : value);
+    const tokenId = scalar(router.query.tokenId);
+    const wallet = scalar(router.query.wallet);
+    const contract = scalar(router.query.contract);
+    if (contract) {
+      if (!ethers.isAddress(contract)) {
+        setError("Invalid contract address in verification link");
+        return;
+      }
+      setContractAddress(contract);
+    }
     if (tokenId) {
       setSearchType("tokenId");
-      setSearchInput(tokenId);
-      handleSearch(null, "tokenId", tokenId, contract || CONTRACT_ADDRESS);
+      setSearchInput(String(tokenId));
+      handleSearch(null, "tokenId", String(tokenId), contract || CONTRACT_ADDRESS);
     } else if (wallet) {
       setSearchType("wallet");
-      setSearchInput(wallet);
-      handleSearch(null, "wallet", wallet, contract || CONTRACT_ADDRESS);
+      setSearchInput(String(wallet));
+      handleSearch(null, "wallet", String(wallet), contract || CONTRACT_ADDRESS);
     }
   }, [router.query]);
 
   const handleSearch = async (e, type = searchType, input = searchInput, contract = contractAddress) => {
     if (e) e.preventDefault();
     if (isProcessingRef.current || loading) return;
-    if (!input.trim()) { setError("Please enter a wallet address or token ID"); return; }
-    if (!contract) { setError("Contract address not configured. Please set NEXT_PUBLIC_CONTRACT_ADDRESS."); return; }
+    if (typeof input !== "string" || !input.trim()) {
+      setError("Please enter a wallet address or token ID");
+      return;
+    }
+    if (!contract || !ethers.isAddress(contract)) {
+      setError("Invalid or missing contract address");
+      return;
+    }
 
     isProcessingRef.current = true;
     setLoading(true);

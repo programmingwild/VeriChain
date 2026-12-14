@@ -59,6 +59,7 @@ contract VeriChainCredential is ERC721, ERC721URIStorage, Ownable {
     error SoulboundTokenNonTransferable();
     error CredentialNotFound();
     error OnlyIssuerCanRevoke();
+    error InvalidAddress();
 
     // ============ Constructor ============
     
@@ -81,6 +82,7 @@ contract VeriChainCredential is ERC721, ERC721URIStorage, Ownable {
      * @param institution Address of the institution wallet
      */
     function authorizeInstitution(address institution) external onlyOwner {
+        if (institution == address(0)) revert InvalidAddress();
         authorizedInstitutions[institution] = true;
         emit InstitutionAuthorized(institution, block.timestamp);
     }

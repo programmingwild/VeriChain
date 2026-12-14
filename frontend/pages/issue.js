@@ -5,15 +5,13 @@
 
 import { useState, useEffect, useRef } from "react";
 import Head from "next/head";
-import { useRouter } from "next/router";
 import { useAuth } from "../context/AuthContext";
 import {
   connectWallet,
   switchNetwork,
   checkInstitutionStatus,
   issueCredential,
-  revokeCredential as revokeCredentialOnChain,
-  getCredentialsByWallet,
+
   getCredentialsByIssuer,
   uploadMetadata,
   fetchMetadata,
@@ -24,7 +22,6 @@ import {
   getEthereumProvider,
   CONTRACT_ADDRESS,
   CHAIN_ID,
-  BACKEND_URL,
   clearCredentialCache,
 } from "../utils/contract";
 import Header from "../components/Header";
@@ -95,24 +92,29 @@ export default function IssuePage() {
     checkMetaMask();
     const timer = setTimeout(checkMetaMask, 1000);
     
-    // Listen for account changes
+    // Listen for account changes and always remove our own listeners.
     const ethereum = getEthereumProvider();
+    const handleAccountsChanged = (accounts) => {
+      if (accounts.length === 0) {
+        setWallet(null);
+        setIsAuthorized(false);
+      } else {
+        handleConnect();
+      }
+    };
+    const handleChainChanged = () => window.location.reload();
     if (ethereum) {
-      ethereum.on("accountsChanged", (accounts) => {
-        if (accounts.length === 0) {
-          setWallet(null);
-          setIsAuthorized(false);
-        } else {
-          handleConnect();
-        }
-      });
-      
-      ethereum.on("chainChanged", () => {
-        window.location.reload();
-      });
+      ethereum.on("accountsChanged", handleAccountsChanged);
+      ethereum.on("chainChanged", handleChainChanged);
     }
-    
-    return () => clearTimeout(timer);
+
+    return () => {
+      clearTimeout(timer);
+      if (ethereum) {
+        ethereum.removeListener("accountsChanged", handleAccountsChanged);
+        ethereum.removeListener("chainChanged", handleChainChanged);
+      }
+    };
   }, []);
 
   // Check authorization status when wallet connects

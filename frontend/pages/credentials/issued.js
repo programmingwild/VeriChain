@@ -150,10 +150,11 @@ export default function IssuedCredentialsPage() {
 
   const filteredCredentials = credentials.filter((cred) => {
     const matchesFilter = filter === "all" || cred.status === filter;
+    const needle = searchTerm.toLowerCase();
     const matchesSearch =
-      cred.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      cred.recipientName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      cred.recipientAddress.toLowerCase().includes(searchTerm.toLowerCase());
+      String(cred.title || "").toLowerCase().includes(needle) ||
+      String(cred.recipientName || "").toLowerCase().includes(needle) ||
+      String(cred.recipientAddress || "").toLowerCase().includes(needle);
     return matchesFilter && matchesSearch;
   });
 

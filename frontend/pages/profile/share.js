@@ -30,9 +30,11 @@ export default function ShareProfilePage() {
   }, [loading, isAuthenticated, router]);
 
   const generateShareLink = () => {
-    const linkId = Math.random().toString(36).substring(2, 10);
+    // Public verification links point at the real, working /verify page.
+    // Expiry/password controls are not enforced by any backend and are not
+    // presented as security features.
     const baseUrl = typeof window !== "undefined" ? window.location.origin : "";
-    setShareLink(`${baseUrl}/public/${user?.address?.slice(0, 8)}/${linkId}`);
+    setShareLink(`${baseUrl}/verify?wallet=${encodeURIComponent(user?.address || "")}`);
   };
 
   const copyToClipboard = async () => {
@@ -188,7 +190,7 @@ export default function ShareProfilePage() {
               <div className="text-center">
                 <div className="text-4xl mb-4">🔗</div>
                 <p className="mb-6" style={{ color: 'var(--text-secondary)' }}>
-                  Generate a unique link to share your profile
+                  Generate a public link anyone can use to verify your credentials on-chain
                 </p>
                 <button
                   onClick={generateShareLink}
@@ -217,13 +219,14 @@ export default function ShareProfilePage() {
 
                 {/* QR Code Placeholder */}
                 <div className="bg-white/5 rounded-lg p-8 text-center mb-4">
-                  <div 
+                  <div
                     className="w-32 h-32 mx-auto mb-4 rounded-lg flex items-center justify-center"
                     style={{ background: 'var(--bg-tertiary)' }}
                   >
-                    <span className="text-4xl">📱</span>
+                    <span className="text-[11px] px-3 text-center" style={{ color: 'var(--text-tertiary)' }}>
+                      Use a QR generator on the link above to share it offline.
+                    </span>
                   </div>
-                  <p className="text-sm" style={{ color: 'var(--text-tertiary)' }}>QR Code (scan to view)</p>
                 </div>
 
                 {/* Share Buttons */}

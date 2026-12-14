@@ -170,16 +170,13 @@ app.use(helmet({
 // CORS configuration
 app.use(cors({
   origin: (origin, callback) => {
-    // In production, reject origin-less browser requests. Allow them only
-    // for local development / explicit opt-in (server-to-server clients).
+    // Origin-less requests are only acceptable outside production.
     if (!origin) {
-      if (process.env.NODE_ENV === "production" && process.env.ALLOW_NO_ORIGIN !== "true") {
-        return callback(new Error("Origin required"));
-      }
+      if (process.env.NODE_ENV === "production") return callback(new Error("Origin required"));
       return callback(null, true);
     }
-    
-    if (CONFIG.corsOrigins.includes(origin) || CONFIG.corsOrigins.includes("*")) {
+
+    if (CONFIG.corsOrigins.includes(origin)) {
       return callback(null, true);
     }
     
@@ -255,6 +252,18 @@ const upload = multer({
 
 const localMetadataStore = new Map();
 const localImageStore = new Map();
+const LOCAL_STORE_MAX = 100;
+const LOCAL_STORE_TTL = 24 * 60 * 60 * 1000;
+
+function boundLocalStore(store) {
+  const cutoff = Date.now() - LOCAL_STORE_TTL;
+  for (const [key, value] of store) {
+    const created = value.createdAt ? Date.parse(value.createdAt) : 0;
+    if (created && created < cutoff) store.delete(key);
+  }
+  while (store.size > LOCAL_STORE_MAX) store.delete(store.keys().next().value);
+  return store;
+}
 
 // ============ Health & Status Endpoints ============
 
@@ -326,7 +335,10 @@ app.post("/api/ipfs/metadata", async (req, res) => {
       additionalData,
     } = req.body;
 
-    if (process.env.ALLOW_UNAUTHENTICATED_IPFS_UPLOAD !== "true" || req.body.authToken) {
+    const DEMO_UPLOAD =
+      process.env.ALLOW_UNAUTHENTICATED_IPFS_UPLOAD === "true" &&
+      process.env.NODE_ENV !== "production";
+    if (!DEMO_UPLOAD || req.body.authToken) {
       const auth = verifySignedRequest(req.body, "ipfs-upload", "institutionWallet");
       if (!auth.ok) {
         return res.status(401).json({ success: false, error: auth.error, requestId: req.requestId });
@@ -384,7 +396,7 @@ app.post("/api/ipfs/metadata", async (req, res) => {
         });
       }
       const localHash = `QmLocal${crypto.createHash("sha256").update(JSON.stringify(metadata)).digest("hex").slice(0, 32)}`;
-      localMetadataStore.set(localHash, { metadata, createdAt: new Date().toISOString() });
+      boundLocalStore(localMetadataStore).set(localHash, { metadata, createdAt: new Date().toISOString() });
       
       logger.info(`Metadata stored locally: ${localHash}`);
       
@@ -413,7 +425,28 @@ app.post("/api/ipfs/metadata", async (req, res) => {
  * Upload credential image
  * POST /api/ipfs/image
  */
-app.post("/api/ipfs/image", upload.single("image"), async (req, res) => {
+function requireImageAuth(req, res, next) {
+  const demo =
+    process.env.ALLOW_UNAUTHENTICATED_IPFS_UPLOAD === "true" &&
+    process.env.NODE_ENV !== "production";
+  if (demo && !req.headers["x-verichain-token"]) return next();
+  const auth = verifySignedRequest(
+    {
+      authToken: req.headers["x-verichain-token"],
+      message: req.headers["x-verichain-message"],
+      signature: req.headers["x-verichain-signature"],
+      institutionWallet: req.headers["x-verichain-wallet"],
+    },
+    "ipfs-upload",
+    "institutionWallet"
+  );
+  if (!auth.ok) {
+    return res.status(401).json({ success: false, error: auth.error, requestId: req.requestId });
+  }
+  return next();
+}
+
+app.post("/api/ipfs/image", requireImageAuth, upload.single("image"), async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({
@@ -443,9 +476,16 @@ app.post("/api/ipfs/image", upload.single("image"), async (req, res) => {
         requestId: req.requestId,
       });
     } else {
-      // Local fallback
+      // Never keep large buffers in process memory in production.
+      if (process.env.NODE_ENV === "production") {
+        return res.status(503).json({
+          success: false,
+          error: `IPFS upload unavailable: ${result.error || "Pinata not configured"}`,
+          requestId: req.requestId,
+        });
+      }
       const localHash = `QmImg${Date.now()}${crypto.randomBytes(8).toString("hex")}`;
-      localImageStore.set(localHash, {
+      boundLocalStore(localImageStore).set(localHash, {
         buffer: req.file.buffer,
         mimetype: req.file.mimetype,
         originalname: req.file.originalname,
@@ -546,7 +586,7 @@ app.get("/api/ipfs/image/:cid", (req, res) => {
  */
 app.post("/api/qr/generate", async (req, res) => {
   try {
-    const { tokenId, contractAddress, chainId, baseUrl } = req.body;
+    const { tokenId, contractAddress, chainId } = req.body;
 
     if (tokenId === undefined || tokenId === null) {
       return res.status(400).json({
@@ -556,14 +596,12 @@ app.post("/api/qr/generate", async (req, res) => {
       });
     }
 
-    // Build verification URL
-    const verifyBaseUrl = baseUrl || process.env.FRONTEND_URL || "http://localhost:3000";
-    const params = new URLSearchParams({
-      tokenId: tokenId.toString(),
-      ...(contractAddress && { contract: contractAddress }),
-      ...(chainId && { chainId: chainId.toString() }),
-    });
-    const verificationUrl = `${verifyBaseUrl}?${params}`;
+    // Never accept a client-supplied base URL: that enables phishing QRs.
+    const verifyBaseUrl = process.env.FRONTEND_URL || "http://localhost:3000";
+    const target = new URL(`/verify/${encodeURIComponent(String(tokenId))}`, verifyBaseUrl);
+    if (contractAddress) target.searchParams.set("contract", String(contractAddress));
+    if (chainId) target.searchParams.set("chain", String(chainId));
+    const verificationUrl = target.toString();
 
     // Generate QR code
     const qrOptions = {

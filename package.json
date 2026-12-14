@@ -11,7 +11,7 @@
     "deploy:amoy": "hardhat run scripts/deploy.js --network polygonAmoy",
     "deploy:arbitrum": "hardhat run scripts/deploy.js --network arbitrumSepolia",
     "node": "hardhat node",
-    "backend": "cd backend && node server.js",
+    "backend": "cd backend && node server-v2.js",
     "frontend": "cd frontend && npm run dev",
     "dev": "concurrently --kill-others-on-fail --names \"CHAIN,API,WEB\" --prefix-colors \"yellow,green,cyan\" \"npm run node\" \"npm run backend\" \"npm run frontend\"",
     "start": "npm run dev",

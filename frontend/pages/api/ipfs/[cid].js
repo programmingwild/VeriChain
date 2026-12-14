@@ -10,7 +10,7 @@ import { rateLimit, rejectRateLimited } from "../../../utils/rateLimit";
 const ipfsCache = new Map();
 const CACHE_TTL = 60000;
 const MAX_CACHE = 500;
-const CID_RE = /^(Qm[1-9A-HJ-NP-Za-km-z]{44}|bafy[a-z2-7]{55,})$/;
+const CID_RE = /^(Qm[1-9A-HJ-NP-Za-km-z]{44}|bafy[a-z2-7]{55,100})$/;
 
 function pruneCache() {
   const now = Date.now();

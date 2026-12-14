@@ -30,17 +30,20 @@ export default async function handler(req, res) {
       });
     }
 
-    // Get the base URL from environment or request headers
-    const host = req.headers.host || "localhost:3000";
-    const forwarded = req.headers["x-forwarded-proto"];
-    const isLocal = /^(localhost|127\.0\.0\.1)(:|$)/.test(host);
-    const protocol = forwarded || (isLocal ? "http" : process.env.NODE_ENV === "production" ? "https" : "http");
-    const baseUrl = process.env.NEXT_PUBLIC_FRONTEND_URL || `${protocol}://${host}`;
+    if (chainId && !/^\d{1,6}$/.test(String(chainId))) {
+      return res.status(400).json({ success: false, error: "Invalid chain ID" });
+    }
+
+    // Never derive a verification URL from a client-supplied Host header.
+    const baseUrl = (process.env.NEXT_PUBLIC_FRONTEND_URL
+      || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "http://localhost:3000"))
+      .replace(/\/$/, "");
 
     // Create verification URL
-    let verificationUrl = `${baseUrl}/verify?wallet=${address}`;
-    if (contractAddress) verificationUrl += `&contract=${contractAddress}`;
-    if (chainId) verificationUrl += `&chain=${chainId}`;
+    const params = new URLSearchParams({ wallet: address });
+    if (contractAddress) params.set("contract", contractAddress);
+    if (chainId) params.set("chain", String(chainId));
+    const verificationUrl = `${baseUrl}/verify?${params.toString()}`;
 
     // Generate QR code as data URL
     const qrDataUrl = await QRCode.toDataURL(verificationUrl, {

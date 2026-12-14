@@ -12,7 +12,7 @@ import Icon from "../components/Icon";
 
 export default function SignupPage() {
   const router = useRouter();
-  const { login, isAuthenticated, loading: authLoading, error: authError } = useAuth();
+  const { login, loading: authLoading, error: authError } = useAuth();
 
   const [step, setStep] = useState(1);
   const [selectedRole, setSelectedRole] = useState("");
@@ -21,9 +21,6 @@ export default function SignupPage() {
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => setMounted(true), []);
 
   const handleInputChange = (e) => {
     const { name, value, type, checked } = e.target;

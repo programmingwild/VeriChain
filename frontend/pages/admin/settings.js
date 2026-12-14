@@ -4,16 +4,25 @@
  */
 
 import { useState, useEffect } from "react";
+import { ethers } from "ethers";
 import { useRouter } from "next/router";
 import Head from "next/head";
 import Link from "next/link";
 import { useAuth, ROLES } from "../../context/AuthContext";
 import {
-  getReadOnlyContract, getContractWithSigner, connectWallet, switchNetwork,
-  CONTRACT_ADDRESS, CHAIN_ID, getNetworkConfig,
+  connectWallet, switchNetwork, CONTRACT_ADDRESS, CHAIN_ID, getNetworkConfig,
 } from "../../utils/contract";
 import Header from "../../components/Header";
 import BackButton from "../../components/BackButton";
+
+// V2-only functions; V1 (the deployed contract) does not expose them.
+const V2_ABI = [
+  "function paused() view returns (bool)",
+  "function ADMIN_ROLE() view returns (bytes32)",
+  "function hasRole(bytes32 role, address account) view returns (bool)",
+  "function pause()",
+  "function unpause()",
+];
 
 const STORAGE_KEY = "verichain_admin_settings";
 const LOCAL_KEYS = ["defaultExpirationDays", "maxBatchSize", "requireMetadataValidation", "allowExpiredRevocation"];
@@ -58,7 +67,10 @@ export default function SettingsPage() {
     let active = true;
     (async () => {
       try {
-        const paused = await getReadOnlyContract(CONTRACT_ADDRESS, CHAIN_ID).paused();
+        const network = getNetworkConfig(CHAIN_ID);
+        const provider = new ethers.JsonRpcProvider(network.rpcUrl, CHAIN_ID);
+        const contract = new ethers.Contract(CONTRACT_ADDRESS, V2_ABI, provider);
+        const paused = await contract.paused();
         if (!active) return;
         setPauseAvailable(true);
         setContractVersion("v2");
@@ -112,7 +124,7 @@ export default function SettingsPage() {
         await switchNetwork(CHAIN_ID);
         signer = (await connectWallet()).signer;
       }
-      const contract = getContractWithSigner(signer, CONTRACT_ADDRESS);
+      const contract = new ethers.Contract(CONTRACT_ADDRESS, V2_ABI, signer);
       const role = await contract.ADMIN_ROLE();
       if (!(await contract.hasRole(role, await signer.getAddress()))) {
         throw new Error("Connected wallet does not have ADMIN_ROLE");

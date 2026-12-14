@@ -263,9 +263,10 @@ export function getContractWithSigner(signer, contractAddress = CONTRACT_ADDRESS
   return new ethers.Contract(contractAddress, VERICHAIN_ABI, signer);
 }
 
-// Simple in-memory cache with TTL
+// Bounded in-memory cache with TTL
 const cache = new Map();
 const CACHE_TTL = 30000; // 30 seconds
+const CACHE_MAX = 500;
 
 function getCached(key) {
   const item = cache.get(key);
@@ -277,6 +278,10 @@ function getCached(key) {
 }
 
 function setCache(key, data) {
+  if (cache.size >= CACHE_MAX) {
+    // Drop the oldest entry before adding a new one.
+    cache.delete(cache.keys().next().value);
+  }
   cache.set(key, { data, timestamp: Date.now() });
 }
 
@@ -384,11 +389,17 @@ export async function getCredentialsByIssuer(issuerAddress, contractAddress = CO
   try {
     const contract = getReadOnlyContract(contractAddress, chainId);
     let tokenIds;
-    try {
-      tokenIds = await contract.getCredentialsByIssuer(issuerAddress); // V2
-    } catch {
+    if (typeof contract.getCredentialsByIssuer === "function") {
+      try {
+        tokenIds = await contract.getCredentialsByIssuer(issuerAddress); // V2
+      } catch { tokenIds = null; }
+    }
+    if (!tokenIds) {
+      // V1 has no issuer index — read only a bounded recent block range.
+      const latest = await contract.provider.getBlockNumber();
+      const from = Math.max(0, latest - 20000);
       const events = await contract.queryFilter(
-        contract.filters.CredentialIssued(null, null, issuerAddress), 0, "latest"
+        contract.filters.CredentialIssued(null, null, issuerAddress), from, latest
       );
       tokenIds = [...new Set(events.map((event) => Number(event.args[0])))];
     }

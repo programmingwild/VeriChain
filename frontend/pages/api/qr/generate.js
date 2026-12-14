@@ -23,19 +23,21 @@ export default async function handler(req, res) {
         error: "Missing required fields: tokenId, contractAddress",
       });
     }
-    if (!/^\d+$/.test(String(tokenId))) {
+    if (!/^\d{1,20}$/.test(String(tokenId))) {
       return res.status(400).json({ success: false, error: "Invalid token ID" });
     }
     if (!ethers.isAddress(contractAddress)) {
       return res.status(400).json({ success: false, error: "Invalid contract address" });
     }
+    if (chainId !== undefined && chainId !== null && chainId !== "" &&
+        !/^\d{1,6}$/.test(String(chainId))) {
+      return res.status(400).json({ success: false, error: "Invalid chain ID" });
+    }
 
-    // Get the base URL from environment or request headers
-    const host = req.headers.host || "localhost:3000";
-    const forwarded = req.headers["x-forwarded-proto"];
-    const isLocal = /^(localhost|127\.0\.0\.1)(:|$)/.test(host);
-    const protocol = forwarded || (isLocal ? "http" : process.env.NODE_ENV === "production" ? "https" : "http");
-    const baseUrl = process.env.NEXT_PUBLIC_FRONTEND_URL || `${protocol}://${host}`;
+    // Never derive a verification URL from a client-supplied Host header.
+    const baseUrl = (process.env.NEXT_PUBLIC_FRONTEND_URL
+      || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "http://localhost:3000"))
+      .replace(/\/$/, "");
 
     // A QR must carry the exact contract and chain it was issued on —
     // otherwise the verification page can silently query the wrong chain.

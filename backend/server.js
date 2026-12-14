@@ -59,6 +59,12 @@ app.get("/health", async (req, res) => {
 
 // In-memory storage for local development (when IPFS is not configured)
 const localMetadataStore = new Map();
+const LOCAL_STORE_MAX = 100;
+
+function boundLocalStore(store) {
+  while (store.size > LOCAL_STORE_MAX) store.delete(store.keys().next().value);
+  return store;
+}
 
 /**
  * Upload credential metadata to IPFS
@@ -88,7 +94,10 @@ app.post("/api/ipfs/metadata", async (req, res) => {
       });
     }
 
-    if (process.env.ALLOW_UNAUTHENTICATED_IPFS_UPLOAD !== "true" || req.body.authToken) {
+    const DEMO_UPLOAD =
+      process.env.ALLOW_UNAUTHENTICATED_IPFS_UPLOAD === "true" &&
+      process.env.NODE_ENV !== "production";
+    if (!DEMO_UPLOAD || req.body.authToken) {
       const auth = verifySignedRequest(req.body, "ipfs-upload", "institutionWallet");
       if (!auth.ok) return res.status(401).json({ success: false, error: auth.error });
     }
@@ -131,7 +140,7 @@ app.post("/api/ipfs/metadata", async (req, res) => {
         return res.status(503).json({ success: false, error: `IPFS upload unavailable: ${result.error || "Pinata not configured"}` });
       }
       const localHash = `QmLocal${crypto.createHash("sha256").update(JSON.stringify(metadata)).digest("hex").slice(0, 32)}`;
-      localMetadataStore.set(localHash, metadata);
+      boundLocalStore(localMetadataStore).set(localHash, metadata);
       
       console.log(`Stored locally: ${localHash}`);
       
@@ -156,8 +165,28 @@ app.post("/api/ipfs/metadata", async (req, res) => {
 /**
  * Upload credential image to IPFS
  * POST /api/ipfs/image
+ * Auth fields travel in headers so they can be checked before multipart parsing.
  */
-app.post("/api/ipfs/image", upload.single("image"), async (req, res) => {
+function requireImageAuth(req, res, next) {
+  const demo =
+    process.env.ALLOW_UNAUTHENTICATED_IPFS_UPLOAD === "true" &&
+    process.env.NODE_ENV !== "production";
+  if (demo && !req.headers["x-verichain-token"]) return next();
+  const auth = verifySignedRequest(
+    {
+      authToken: req.headers["x-verichain-token"],
+      message: req.headers["x-verichain-message"],
+      signature: req.headers["x-verichain-signature"],
+      institutionWallet: req.headers["x-verichain-wallet"],
+    },
+    "ipfs-upload",
+    "institutionWallet"
+  );
+  if (!auth.ok) return res.status(401).json({ success: false, error: auth.error });
+  return next();
+}
+
+app.post("/api/ipfs/image", requireImageAuth, upload.single("image"), async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({
