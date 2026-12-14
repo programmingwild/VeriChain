@@ -8,7 +8,7 @@ import Head from "next/head";
 import Link from "next/link";
 import {
   verifyCredential, getCredentialsByWallet, fetchMetadata, formatAddress,
-  getNetworkConfig, CONTRACT_ADDRESS, CHAIN_ID,
+  batchVerifyCredentials, getNetworkConfig, CONTRACT_ADDRESS, CHAIN_ID,
 } from "../utils/contract";
 import Header from "../components/Header";
 import CredentialCard from "../components/CredentialCard";
@@ -23,6 +23,10 @@ export default function VerifyPage() {
   const [error, setError] = useState("");
   const [results, setResults] = useState(null);
   const [contractAddress, setContractAddress] = useState(CONTRACT_ADDRESS);
+  const [batchInput, setBatchInput] = useState("");
+  const [batchResults, setBatchResults] = useState(null);
+  const [batchLoading, setBatchLoading] = useState(false);
+  const [batchError, setBatchError] = useState("");
   const isProcessingRef = useRef(false);
 
   useEffect(() => {
@@ -76,6 +80,39 @@ export default function VerifyPage() {
     } finally {
       setLoading(false);
       isProcessingRef.current = false;
+    }
+  };
+
+  const handleBatchVerify = async (e) => {
+    e.preventDefault();
+    setBatchError("");
+    setBatchResults(null);
+    const ids = batchInput
+      .split(/[\s,]+/)
+      .map((value) => value.trim())
+      .filter(Boolean);
+    if (ids.length === 0) {
+      setBatchError("Enter at least one token ID");
+      return;
+    }
+    if (ids.length > 25) {
+      setBatchError("Maximum 25 token IDs per batch");
+      return;
+    }
+    if (ids.some((id) => !/^\d+$/.test(id))) {
+      setBatchError("Token IDs must be whole numbers, separated by commas or new lines");
+      return;
+    }
+    setBatchLoading(true);
+    try {
+      const checked = await batchVerifyCredentials(ids, contractAddress, CHAIN_ID);
+      setBatchResults(
+        ids.map((id, index) => ({ input: id, ...(checked[index] || { success: false, error: "No result" }) }))
+      );
+    } catch (err) {
+      setBatchError(err.message || "Batch verification failed");
+    } finally {
+      setBatchLoading(false);
     }
   };
 
@@ -157,6 +194,52 @@ export default function VerifyPage() {
               <span className="chip chip-emerald"><span className="w-1 h-1 bg-current rotate-45 animate-pulse-slow" /> {network?.name || "Shardeum"} · Chain {CHAIN_ID}</span>
               <span className="chip"><Icon name="lock" size={10} /> Read-only verification</span>
             </div>
+          </div>
+
+          {/* Batch verification */}
+          <div className="bg-card border border-ink/15 rounded-xl p-6 md:p-8 mb-10">
+            <div className="flex items-baseline justify-between gap-4 mb-4">
+              <h2 className="display text-2xl">Batch verification</h2>
+              <span className="text-[10px] uppercase tracking-[0.18em] text-brass-dark">Up to 25 tokens</span>
+            </div>
+            <p className="text-xs mb-5" style={{ color: "var(--text-secondary)" }}>
+              Paste token IDs separated by commas, spaces or new lines. Every credential is read directly from the contract.
+            </p>
+            <form onSubmit={handleBatchVerify} className="space-y-4">
+              <textarea
+                value={batchInput}
+                onChange={(e) => setBatchInput(e.target.value)}
+                rows={3}
+                placeholder="1, 2, 7, 12"
+                className="glass-input mono"
+              />
+              {batchError && (
+                <div className="alert alert-error"><Icon name="close" size={15} className="flex-shrink-0 mt-0.5" /><span>{batchError}</span></div>
+              )}
+              <button type="submit" disabled={batchLoading} className="btn-secondary !py-3 !px-5 !text-sm">
+                <Icon name="layers" size={16} /> {batchLoading ? "Checking on-chain..." : "Verify batch"}
+              </button>
+            </form>
+            {batchResults && (
+              <div className="mt-6 border-t border-ink/15 pt-5 space-y-2">
+                {batchResults.map((row) => {
+                  const valid = row.success && row.isValid && !row.isRevoked && row.isInstitutionAuthorized;
+                  return (
+                    <div key={row.input} className="flex flex-wrap items-center justify-between gap-3 py-2.5 border-b border-ink/10 text-xs">
+                      <span className="mono">Token #{row.input}</span>
+                      <span style={{ color: valid ? "var(--success)" : "var(--error)" }}>
+                        {row.success
+                          ? valid
+                            ? "Valid on-chain"
+                            : row.isRevoked ? "Revoked" : "Invalid / unauthorized issuer"
+                          : row.error || "Lookup failed"}
+                      </span>
+                      {row.holder && <span className="mono" style={{ color: "var(--text-tertiary)" }}>{formatAddress(row.holder)}</span>}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {/* Results */}

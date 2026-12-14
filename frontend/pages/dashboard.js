@@ -7,13 +7,16 @@ import { useRouter } from "next/router";
 import Head from "next/head";
 import Link from "next/link";
 import { useAuth, ROLES } from "../context/AuthContext";
+import { getContractActivity, getExplorerUrl, CHAIN_ID } from "../utils/contract";
 import Header from "../components/Header";
 import Icon from "../components/Icon";
 
 export default function DashboardPage() {
   const router = useRouter();
-  const { user, isAuthenticated, loading, logout, hasRole } = useAuth();
+  const { user, isAuthenticated, loading, logout, hasRole, isDemoUser } = useAuth();
   const [stats, setStats] = useState({ credentials: 0, issued: 0, verified: 0 });
+  const [activity, setActivity] = useState([]);
+  const [activitySource, setActivitySource] = useState("demo");
 
   useEffect(() => {
     if (!loading && !isAuthenticated) router.push("/login?redirect=/dashboard");
@@ -62,11 +65,46 @@ export default function DashboardPage() {
     ],
   };
 
-  const recentActivity = [
-    { action: "Credential verified on-chain", time: "2 minutes ago", icon: "shieldCheck" },
-    { action: "Profile viewed by a verifier", time: "1 hour ago", icon: "eye" },
-    { action: "Session started", time: "3 hours ago", icon: "lock" },
-  ];
+  // Demo sessions show sample activity; real sessions read contract events.
+  useEffect(() => {
+    const demoFeed = [
+      { action: "Demo credential issued", time: "Simulated locally", icon: "file" },
+      { action: "Demo mode active", time: "No on-chain transaction", icon: "sparkles" },
+    ];
+    setActivity(demoFeed);
+    setActivitySource("demo");
+
+    if (loading || !user?.address || isDemoUser) return;
+    let cancelled = false;
+    (async () => {
+      const result = await getContractActivity({
+        holder: user.role === ROLES.HOLDER ? user.address : null,
+        issuer: hasRole(ROLES.INSTITUTION) ? user.address : null,
+        limit: 6,
+      });
+      if (cancelled || !result.success || result.activity.length === 0) return;
+
+      const describe = {
+        issued: { action: "Credential #tokenId issued", icon: "file" },
+        revoked: { action: "Credential #tokenId revoked", icon: "close" },
+        authorized: { action: "Institution authorized", icon: "building" },
+        deauthorized: { action: "Institution authorization revoked", icon: "close" },
+      };
+      setActivity(
+        result.activity.map((event) => {
+          const template = describe[event.type] || { action: "On-chain event", icon: "network" };
+          return {
+            action: template.action.replace("tokenId", event.tokenId ?? "?"),
+            time: event.date ? event.date.toLocaleString() : "On-chain",
+            icon: template.icon,
+            txHash: event.txHash,
+          };
+        })
+      );
+      setActivitySource("chain");
+    })();
+    return () => { cancelled = true; };
+  }, [loading, isDemoUser, hasRole, user?.address, user?.role]);
 
   const actions = quickActions[user?.role] || quickActions[ROLES.HOLDER];
   const roleLabel = user?.role === ROLES.INSTITUTION ? "Institution" : user?.role === ROLES.ADMIN ? "Administrator" : "Credential Holder";
@@ -145,18 +183,33 @@ export default function DashboardPage() {
             <div className="animate-fade-in-up">
               <div className="flex items-baseline justify-between border-b border-ink/15 pb-5 mb-2">
                 <h2 className="display text-3xl">Recent activity</h2>
-                <span className="text-[10px] uppercase tracking-[0.2em] text-brass-dark">Live</span>
+                <span className="text-[10px] uppercase tracking-[0.2em] text-brass-dark">
+                  {activitySource === "chain" ? "On-chain" : activitySource === "demo" ? "Demo" : "Unavailable"}
+                </span>
               </div>
-              {recentActivity.map((activity, index) => (
-                <div key={index} className="flex items-center gap-5 py-5 border-b border-ink/10 group">
+              {activity.map((item, index) => (
+                <div key={item.txHash || index} className="flex items-center gap-5 py-5 border-b border-ink/10 group">
                   <span className="w-10 h-10 flex items-center justify-center border border-ink/15 text-brass-dark group-hover:border-brass/60 transition-normal">
-                    <Icon name={activity.icon} size={17} />
+                    <Icon name={item.icon} size={17} />
                   </span>
                   <div className="flex-1">
-                    <p className="serif text-lg leading-none">{activity.action}</p>
-                    <p className="text-[11px] mt-2" style={{ color: "var(--text-tertiary)" }}>{activity.time}</p>
+                    <p className="serif text-lg leading-none">{item.action}</p>
+                    <p className="text-[11px] mt-2" style={{ color: "var(--text-tertiary)" }}>{item.time}</p>
                   </div>
-                  <Icon name="chevronRight" size={16} style={{ color: "var(--text-tertiary)" }} />
+                  {item.txHash && getExplorerUrl(item.txHash, CHAIN_ID) ? (
+                    <a
+                      href={getExplorerUrl(item.txHash, CHAIN_ID)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="transition-normal hover:text-brass"
+                      style={{ color: "var(--text-tertiary)" }}
+                      aria-label="View transaction on explorer"
+                    >
+                      <Icon name="external" size={16} />
+                    </a>
+                  ) : (
+                    <Icon name="chevronRight" size={16} style={{ color: "var(--text-tertiary)" }} />
+                  )}
                 </div>
               ))}
               <Link href="/credentials" className="inline-flex items-center gap-2 mt-7 text-xs uppercase tracking-[0.14em] border-b border-brass pb-1 text-brass-dark hover:text-ink transition-normal">

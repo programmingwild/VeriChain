@@ -33,6 +33,7 @@ export const VERICHAIN_ABI = [
   "function verifyCredential(uint256 tokenId) view returns (bool isValid, address issuer, address holder, uint256 issuedAt)",
   "function getCredentialsByHolder(address holder) view returns (uint256[])",
   "function owner() view returns (address)",
+  "function transferFrom(address from, address to, uint256 tokenId)",
   
   // Write functions
   "function authorizeInstitution(address institution)",
@@ -588,6 +589,103 @@ export async function generateQRCode(tokenId, contractAddress = CONTRACT_ADDRESS
     return data;
   } catch (error) {
     return { success: false, error: error.message };
+  }
+}
+
+/**
+ * Prove a credential is soulbound: simulate a transfer from its current owner.
+ * A correct soulbound contract must revert. No wallet or gas is required.
+ */
+export async function checkSoulbound(tokenId, contractAddress = CONTRACT_ADDRESS, chainId = CHAIN_ID) {
+  try {
+    const contract = getReadOnlyContract(contractAddress, chainId);
+    const owner = await contract.ownerOf(tokenId);
+    try {
+      await contract.transferFrom.staticCall(owner, ethers.ZeroAddress, tokenId);
+      return { soulbound: false, message: "Transfer did not revert — token is transferable" };
+    } catch (err) {
+      return {
+        soulbound: true,
+        reason: err.reason || err.shortMessage || err.message || "Transfer reverted",
+        owner,
+      };
+    }
+  } catch (err) {
+    return { soulbound: null, error: err.message };
+  }
+}
+
+/**
+ * Read on-chain credential/institution events for an activity feed.
+ * Uses a bounded block range so public RPCs stay responsive.
+ */
+export async function getContractActivity({ holder, issuer, limit = 8, contractAddress = CONTRACT_ADDRESS, chainId = CHAIN_ID } = {}) {
+  try {
+    const contract = getReadOnlyContract(contractAddress, chainId);
+    const latest = await contract.provider.getBlockNumber();
+    const from = Math.max(0, latest - 20000);
+
+    const filters = [
+      contract.filters.CredentialIssued(holder || null, issuer || null, null),
+      contract.filters.CredentialRevoked(null, null),
+      contract.filters.InstitutionAuthorized(null),
+      contract.filters.InstitutionRevoked(null),
+    ];
+    const groups = await Promise.all(
+      filters.map((filter) => contract.queryFilter(filter, from, latest).catch(() => []))
+    );
+
+    const events = groups.flat().map((event) => {
+      const args = event.args || [];
+      const name = event.fragment?.name;
+      if (name === "CredentialIssued") {
+        return {
+          type: "issued",
+          tokenId: Number(args[0]),
+          address: args[1],
+          timestamp: Number(args[4]),
+          txHash: event.transactionHash,
+          blockNumber: event.blockNumber,
+        };
+      }
+      if (name === "CredentialRevoked") {
+        return {
+          type: "revoked",
+          tokenId: Number(args[0]),
+          address: args[1],
+          timestamp: Number(args[2]),
+          txHash: event.transactionHash,
+          blockNumber: event.blockNumber,
+        };
+      }
+      return {
+        type: name === "InstitutionRevoked" ? "deauthorized" : "authorized",
+        address: args[0],
+        timestamp: Number(args[1]),
+        txHash: event.transactionHash,
+        blockNumber: event.blockNumber,
+      };
+    });
+
+    const sorted = events
+      .filter((e) => Number.isFinite(e.timestamp))
+      .sort((a, b) => b.timestamp - a.timestamp)
+      .slice(0, limit);
+
+    // Resolve dates in parallel; a failed block lookup must not break the feed.
+    const withDates = await Promise.all(
+      sorted.map(async (e) => {
+        try {
+          const block = await contract.provider.getBlock(e.blockNumber);
+          return { ...e, date: new Date(Number(block.timestamp) * 1000) };
+        } catch {
+          return { ...e, date: e.timestamp ? new Date(e.timestamp * 1000) : null };
+        }
+      })
+    );
+    return { success: true, activity: withDates };
+  } catch (err) {
+    return { success: false, error: err.message, activity: [] };
   }
 }
 

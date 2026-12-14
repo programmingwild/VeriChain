@@ -33,6 +33,9 @@ in chronological order with diffs, not just a final screenshot.
 - **Storage:** IPFS via Pinata (server-only credentials), with explicit failure
   behaviour instead of fabricated metadata.
 - **Encryption:** Inco FHE integration, with an honest local simulation mode.
+- **Extra on-chain features:** live activity feed built from indexed contract
+  events, batch verification of up to 25 token IDs, and a no-wallet
+  "prove soulbound" check that simulates a transfer and shows the contract revert.
 - **Tests:** Hardhat + Chai/Mocha contract suite.
 
 ---
@@ -123,6 +126,9 @@ on-chain and must never be presented as on-chain proof.
   validated IPFS uploads; removed fabricated metadata fallbacks.
 - Added V1-compatible revoke/verify functions to the FHE hybrid contract and a
   Hardhat suite of **95 passing tests** across V1, V2, and hybrid contracts.
+- Added an on-chain event activity feed, batch credential verification (25 IDs),
+  and a gas-free soulbound proof that demonstrates non-transferability directly
+  from the deployed contract.
 - Deployed to Vercel with contract integrations on Shardeum testnet.
 
 Do not claim real on-chain issuance until step 6 above has actually been done.

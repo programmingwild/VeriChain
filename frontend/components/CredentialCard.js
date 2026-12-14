@@ -3,7 +3,10 @@
  */
 
 import { useState } from "react";
-import { formatAddress, getAddressExplorerUrl, generateQRCode, CHAIN_ID, CONTRACT_ADDRESS } from "../utils/contract";
+import {
+  formatAddress, getAddressExplorerUrl, generateQRCode, checkSoulbound,
+  CHAIN_ID, CONTRACT_ADDRESS,
+} from "../utils/contract";
 import { downloadCertificatePDF } from "../utils/generateCertificatePDF";
 import Icon from "./Icon";
 
@@ -12,6 +15,8 @@ export default function CredentialCard({ credential, expanded = false }) {
   const [qrCode, setQrCode] = useState(null);
   const [loadingQR, setLoadingQR] = useState(false);
   const [downloadingPDF, setDownloadingPDF] = useState(false);
+  const [soulbound, setSoulbound] = useState(null);
+  const [checkingSoulbound, setCheckingSoulbound] = useState(false);
 
   const { tokenId, isValid, issuer, holder, issuedAtDate, tokenURI, isRevoked, isInstitutionAuthorized, metadata } = credential;
 
@@ -56,6 +61,18 @@ export default function CredentialCard({ credential, expanded = false }) {
       console.error("PDF download error:", err);
     } finally {
       setDownloadingPDF(false);
+    }
+  };
+
+  const handleSoulboundCheck = async () => {
+    setCheckingSoulbound(true);
+    setSoulbound(null);
+    try {
+      setSoulbound(await checkSoulbound(tokenId, CONTRACT_ADDRESS, CHAIN_ID));
+    } catch (err) {
+      setSoulbound({ soulbound: null, error: err.message });
+    } finally {
+      setCheckingSoulbound(false);
     }
   };
 
@@ -166,7 +183,23 @@ export default function CredentialCard({ credential, expanded = false }) {
               <button onClick={handleDownloadPDF} disabled={downloadingPDF} className="btn-primary !py-2.5 !px-4 !text-xs">
                 <Icon name="download" size={14} /> {downloadingPDF ? "Generating..." : "Download PDF"}
               </button>
+              <button onClick={handleSoulboundCheck} disabled={checkingSoulbound} className="btn-secondary !py-2.5 !px-4 !text-xs">
+                <Icon name="lock" size={14} /> {checkingSoulbound ? "Checking..." : "Prove soulbound"}
+              </button>
             </div>
+            {soulbound && (
+              <div
+                className="text-xs p-3 border"
+                style={{
+                  borderColor: soulbound.soulbound ? "rgba(63,107,85,.35)" : "rgba(163,78,72,.35)",
+                  color: soulbound.soulbound ? "var(--success)" : "var(--error)",
+                }}
+              >
+                {soulbound.soulbound
+                  ? `Confirmed on-chain: transfer reverted (${soulbound.reason}). This credential cannot be transferred.`
+                  : soulbound.error || soulbound.message}
+              </div>
+            )}
             {qrCode && (
               <div className="border border-ink/15 bg-white inline-block p-4">
                 <img src={qrCode} alt="Verification QR Code" className="w-44 h-44" />
